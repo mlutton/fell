@@ -1,0 +1,26 @@
+# Working on Fell
+
+This is a public repository: nothing in any file, commit message or pull request may hold contact details, credentials, personal data, home-folder or other private paths, host names, network addresses, a person's name, a link to a session, or a private ticket number.
+
+Fell's own rule: no real ticket title, session name, private-tracker ticket number or host path appears anywhere in the repository: not in a file, a fixture, a screenshot, a commit message or a pull request. Only the sample data does, which this repository calls "the sample project".
+
+## Everyone
+
+- Work in your own git worktree beside the clone, made from `origin/main`. Leave the main clone and other worktrees as they are.
+- The rules are in `CODING_STANDARDS_SHARED.md`, then `CODING_STANDARDS.md`. The core is `fell/core`; effects go in `fell/shell`.
+- The check command is `./checks/all.sh`. It takes no arguments. Exit 0: it passed, and a commit may follow. Exit 1: a stage failed; fix the code and run it again. Exit 2: it could not run (a listed Python is missing, for example); stop and report.
+- A test run by hand, outside `./checks/all.sh`, starts under `ulimit -f 200000; ulimit -v 4000000`.
+- New tests go in `tests/by_value/` as `test_*.py`, or the check never runs them. The code uses the standard library only until a ticket adds a dependency.
+- These change only when the ticket says so: `tests/by_value/core_check_data.json`, every test file already in `tests/by_value/` when the ticket starts, `checks/`, `.githooks/`, `.github/`, the standards files and this file. A guard is never loosened to get a green check.
+- The commit hooks are switched on once per clone by its owner (`README.md`, "Commit hooks"). Before your first commit run `git config core.hooksPath`; when it does not print `.githooks`, stop and report. A refused commit means fix the text.
+- Merging and repository settings are the owner's.
+
+## When you build
+
+- Run `code-review` before handoff, with the merge base as the fixed point and the ticket as the spec.
+- A pull request body follows `.github/pull_request_template.md`, including "Red first" and "Merge danger".
+
+## Read when
+
+- reviewing: `CODING_STANDARDS_SHARED.md`, then `CODING_STANDARDS.md`
+- what the checks do: `README.md`

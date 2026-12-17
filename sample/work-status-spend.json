@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "repo": "sample-org/sample-home",
+  "read_at": "2031-03-05T10:15:00Z",
+  "days": 7,
+  "not_read": [],
+  "spend": {
+    "weights": {"claude-sample-1": 1, "gpt-sample-1": 1},
+    "quota": {},
+    "unmatched": {},
+    "rows": [
+      {"ticket": 5011, "model": "claude-sample-1", "tokens": 120000},
+      {"ticket": 5016, "model": "claude-sample-1", "tokens": 80000}
+    ],
+    "tickets": [5011, 5016],
+    "reviews": [],
+    "pulls": [],
+    "entries": [],
+    "codex": [],
+    "unresolved_planners": [],
+    "planners_before_window": [],
+    "unknown_models": ["sample-model-x"],
+    "unusable_quota_lines": 0,
+    "without_entry": 0,
+    "bad_records": 0,
+    "skipped_lines": 0,
+    "skipped_links": 0,
+    "unopened_files": 0,
+    "not_counted": "nothing was left out"
+  }
+}

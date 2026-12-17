@@ -1,0 +1,218 @@
+{
+  "version": 1,
+  "repo": "sample-org/sample-home",
+  "read_at": "2031-03-05T11:50:00Z",
+  "not_read": [],
+  "period": {
+    "start": "2031-03-03T00:00:00Z",
+    "end": "2031-03-07T23:59:59Z",
+    "day": {"number": 3, "of": 5, "ended": false},
+    "goals": [
+      {
+        "title": "Seed catalogue (lane A)",
+        "status": "building",
+        "done": 2,
+        "counted": 5,
+        "more": false,
+        "empty": 0,
+        "next": {"number": 5012, "title": "Check seed names for duplicates", "state": "review", "state_text": "waiting for review", "blocked_by": []},
+        "tickets": [
+          {"number": 5011, "title": "Import the seed list from a spreadsheet", "state": "building", "state_text": "building now", "blocked_by": []},
+          {"number": 5012, "title": "Check seed names for duplicates", "state": "review", "state_text": "waiting for review", "blocked_by": []},
+          {"number": 5013, "title": "Show the sowing month on each seed", "state": "blocked", "state_text": "blocked by #5012", "blocked_by": ["#5012"]}
+        ]
+      },
+      {
+        "title": "Shelf labels (lane B)",
+        "status": "review",
+        "done": 1,
+        "counted": 4,
+        "more": false,
+        "empty": 0,
+        "next": {"number": 5017, "title": "Choose the label font", "state": "ready", "state_text": "ready to start", "blocked_by": []},
+        "tickets": [
+          {"number": 5016, "title": "Print a label for one shelf", "state": "building", "state_text": "building now", "blocked_by": []},
+          {"number": 5017, "title": "Choose the label font", "state": "ready", "state_text": "ready to start", "blocked_by": []},
+          {"number": 5018, "title": "Add a test label sheet", "state": "building", "state_text": "building now", "blocked_by": []}
+        ]
+      },
+      {
+        "title": "Greenhouse log (lane C)",
+        "status": "building",
+        "done": 2,
+        "counted": 4,
+        "more": false,
+        "empty": 0,
+        "next": {"number": 5022, "title": "Draw the humidity chart", "state": "ready", "state_text": "ready to start", "blocked_by": []},
+        "tickets": [
+          {"number": 5021, "title": "Record the morning temperature", "state": "building", "state_text": "building now", "blocked_by": []},
+          {"number": 5022, "title": "Draw the humidity chart", "state": "ready", "state_text": "ready to start", "blocked_by": []}
+        ]
+      },
+      {
+        "title": "Garden map redraw",
+        "status": "done",
+        "done": 2,
+        "counted": 2,
+        "more": false,
+        "empty": 0,
+        "next": null,
+        "tickets": []
+      }
+    ],
+    "next": [
+      {
+        "title": "Compost schedule",
+        "status": "planned",
+        "done": 0,
+        "counted": 2,
+        "more": true,
+        "empty": 1,
+        "next": {"number": 5033, "title": "Plan the compost turning days", "state": "outline", "state_text": "outline only", "blocked_by": []},
+        "tickets": [
+          {"number": 5033, "title": "Plan the compost turning days", "state": "outline", "state_text": "outline only", "blocked_by": []},
+          {
+            "number": 5034,
+            "title": "Add the compost bin count",
+            "state": "blocked",
+            "state_text": "blocked by https://example.com/sample-org/sample-public/pull/5042",
+            "blocked_by": ["https://example.com/sample-org/sample-public/pull/5042"]
+          }
+        ]
+      }
+    ],
+    "closed": {
+      "total": 5,
+      "by_component": [
+        {"component": "Seed catalogue", "tickets": [5003, 5004]},
+        {"component": "Shelf labels", "tickets": [5005]},
+        {"component": "Greenhouse log", "tickets": [5006, 5007]}
+      ]
+    }
+  },
+  "components": [
+    {
+      "name": "Seed catalogue",
+      "slug": "seed-catalogue",
+      "features_done": 0,
+      "features_counted": 2,
+      "features": [
+        {
+          "id": "seed-import",
+          "added": "2031-02-20",
+          "stale": false,
+          "discussed": ["Which spreadsheet columns are required?"],
+          "record": null,
+          "deferred": [],
+          "title": "Seed import",
+          "status": "building",
+          "done": 2,
+          "counted": 5,
+          "more": false,
+          "empty": 0,
+          "next": {"number": 5012, "title": "Check seed names for duplicates", "state": "review", "state_text": "waiting for review", "blocked_by": []},
+          "tickets": [
+            {"number": 5011, "title": "Import the seed list from a spreadsheet", "state": "building", "state_text": "building now", "blocked_by": []},
+            {"number": 5012, "title": "Check seed names for duplicates", "state": "review", "state_text": "waiting for review", "blocked_by": []},
+            {"number": 5013, "title": "Show the sowing month on each seed", "state": "blocked", "state_text": "blocked by #5012", "blocked_by": ["#5012"]}
+          ]
+        },
+        {
+          "id": "sowing-calendar",
+          "added": "2031-01-15",
+          "stale": true,
+          "discussed": [],
+          "record": "recorded in the sample notes",
+          "deferred": ["a calendar view"],
+          "title": "Sowing calendar",
+          "status": "planned",
+          "done": 0,
+          "counted": 0,
+          "more": false,
+          "empty": 1,
+          "next": null,
+          "tickets": []
+        }
+      ],
+      "in_no_feature": {"tickets": [], "blocked_or_outline": 0}
+    },
+    {
+      "name": "Shelf labels",
+      "slug": "shelf-labels",
+      "features_done": 0,
+      "features_counted": 1,
+      "features": [
+        {
+          "id": "label-printing",
+          "added": "2031-02-24",
+          "stale": false,
+          "discussed": ["Which label stock fits the shelf?"],
+          "record": null,
+          "deferred": [],
+          "title": "Label printing",
+          "status": "review",
+          "done": 1,
+          "counted": 4,
+          "more": false,
+          "empty": 0,
+          "next": {"number": 5017, "title": "Choose the label font", "state": "ready", "state_text": "ready to start", "blocked_by": []},
+          "tickets": [
+            {"number": 5016, "title": "Print a label for one shelf", "state": "building", "state_text": "building now", "blocked_by": []},
+            {"number": 5017, "title": "Choose the label font", "state": "ready", "state_text": "ready to start", "blocked_by": []},
+            {"number": 5018, "title": "Add a test label sheet", "state": "building", "state_text": "building now", "blocked_by": []}
+          ]
+        }
+      ],
+      "in_no_feature": {"tickets": [], "blocked_or_outline": 0}
+    },
+    {
+      "name": "Greenhouse log",
+      "slug": "greenhouse-log",
+      "features_done": 1,
+      "features_counted": 2,
+      "features": [
+        {
+          "id": "daily-readings",
+          "added": "2031-02-27",
+          "stale": false,
+          "discussed": [],
+          "record": null,
+          "deferred": [],
+          "title": "Daily readings",
+          "status": "building",
+          "done": 2,
+          "counted": 4,
+          "more": false,
+          "empty": 0,
+          "next": {"number": 5022, "title": "Draw the humidity chart", "state": "ready", "state_text": "ready to start", "blocked_by": []},
+          "tickets": [
+            {"number": 5021, "title": "Record the morning temperature", "state": "building", "state_text": "building now", "blocked_by": []},
+            {"number": 5022, "title": "Draw the humidity chart", "state": "ready", "state_text": "ready to start", "blocked_by": []}
+          ]
+        },
+        {
+          "id": "garden-map",
+          "added": "2031-02-10",
+          "stale": false,
+          "discussed": [],
+          "record": "recorded in the sample notes",
+          "deferred": [],
+          "title": "Garden map",
+          "status": "done",
+          "done": 2,
+          "counted": 2,
+          "more": false,
+          "empty": 0,
+          "next": null,
+          "tickets": []
+        }
+      ],
+      "in_no_feature": {
+        "tickets": [
+          {"number": 5035, "title": "Tidy the greenhouse notes", "state": "ready", "state_text": "ready to start", "blocked_by": []}
+        ],
+        "blocked_or_outline": 0
+      }
+    }
+  ]
+}

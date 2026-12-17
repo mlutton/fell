@@ -1,0 +1,174 @@
+{
+  "version": 1,
+  "repo": "sample-org/sample-home",
+  "read_at": "2031-03-05T11:58:30Z",
+  "days": 7,
+  "not_read": ["sample-org/sample-extras"],
+  "needs": [
+    {
+      "section": "answer a question",
+      "number": 5012,
+      "title": "Check seed names for duplicates",
+      "labels": ["question"],
+      "lines": ["asked in a comment on the ticket", "no answer yet"],
+      "since": "2031-03-04T16:30:00Z"
+    },
+    {
+      "section": "merge a pull request",
+      "number": 5041,
+      "title": "Import the seed list from a spreadsheet",
+      "labels": [],
+      "lines": ["the pull request is open and its check passed"],
+      "since": "2031-03-05T09:10:00Z"
+    },
+    {
+      "section": "release",
+      "number": 5017,
+      "title": "Choose the label font",
+      "labels": ["ready"],
+      "lines": ["written and checked; waiting for a release line"],
+      "since": "2031-03-05T08:00:00Z"
+    },
+    {
+      "section": "session waiting on a tool call",
+      "number": 5021,
+      "title": "Record the morning temperature",
+      "labels": [],
+      "lines": ["the session has waited on a permission prompt"],
+      "since": null
+    },
+    {
+      "section": "not read in full",
+      "number": null,
+      "title": "",
+      "labels": [],
+      "lines": ["the list stopped at its limit; more items exist"],
+      "since": null
+    }
+  ],
+  "not_listed": "a few items were not listed",
+  "running": {"claude": 2, "codex": 1, "unknown": 1},
+  "launches": [
+    {
+      "ticket": 5011,
+      "closed": false,
+      "role": "builder",
+      "model": "claude-sample-1",
+      "state": "running",
+      "start": "2031-03-05T09:30:00Z",
+      "end": null,
+      "minutes": 150,
+      "to_pr_minutes": 40,
+      "in_pr_minutes": 110,
+      "prs": [
+        {
+          "number": 5041,
+          "state": "open",
+          "draft": false,
+          "opened": "2031-03-05T10:10:00Z",
+          "ended": null,
+          "url": "https://example.com/sample-org/sample-home/pull/5041",
+          "repository": "sample-org/sample-home"
+        }
+      ]
+    },
+    {
+      "ticket": 5016,
+      "closed": false,
+      "role": "builder",
+      "model": "claude-sample-1",
+      "state": "running",
+      "start": "2031-03-05T10:45:00Z",
+      "end": null,
+      "minutes": 75,
+      "to_pr_minutes": null,
+      "in_pr_minutes": null,
+      "prs": []
+    },
+    {
+      "ticket": 5021,
+      "closed": false,
+      "role": "builder",
+      "model": "gpt-sample-1",
+      "state": "running",
+      "start": "2031-03-05T11:00:00Z",
+      "end": null,
+      "minutes": 60,
+      "to_pr_minutes": null,
+      "in_pr_minutes": null,
+      "prs": []
+    },
+    {
+      "ticket": 5018,
+      "closed": false,
+      "role": "builder",
+      "model": "sample-model-x",
+      "state": "running",
+      "start": "2031-03-05T11:30:00Z",
+      "end": null,
+      "minutes": 30,
+      "to_pr_minutes": null,
+      "in_pr_minutes": null,
+      "prs": []
+    },
+    {
+      "ticket": 5012,
+      "closed": false,
+      "role": "reviewer",
+      "model": "claude-sample-1",
+      "state": "ended",
+      "start": "2031-03-04T15:00:00Z",
+      "end": "2031-03-04T16:00:00Z",
+      "minutes": 60,
+      "to_pr_minutes": null,
+      "in_pr_minutes": null,
+      "prs": []
+    },
+    {
+      "ticket": 5003,
+      "closed": true,
+      "role": "builder",
+      "model": "claude-sample-1",
+      "state": "ended",
+      "start": "2031-03-03T09:00:00Z",
+      "end": "2031-03-03T11:20:00Z",
+      "minutes": 140,
+      "to_pr_minutes": 90,
+      "in_pr_minutes": 50,
+      "prs": [
+        {
+          "number": 5042,
+          "state": "merged",
+          "draft": false,
+          "opened": "2031-03-03T10:30:00Z",
+          "ended": "2031-03-03T11:20:00Z",
+          "url": "https://example.com/sample-org/sample-public/pull/5042",
+          "repository": "sample-org/sample-public"
+        }
+      ]
+    },
+    {
+      "ticket": 5004,
+      "closed": true,
+      "role": "builder",
+      "model": "gpt-sample-1",
+      "state": "ended",
+      "start": "2031-03-03T13:00:00Z",
+      "end": "2031-03-03T14:40:00Z",
+      "minutes": 100,
+      "to_pr_minutes": 70,
+      "in_pr_minutes": null,
+      "prs": [
+        {
+          "number": 5043,
+          "state": null,
+          "draft": null,
+          "opened": null,
+          "ended": null,
+          "url": "https://example.com/sample-org/sample-extras/pull/5043",
+          "repository": "sample-org/sample-extras"
+        }
+      ]
+    }
+  ]
+}

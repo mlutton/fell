@@ -111,7 +111,7 @@ class ReadAll(unittest.TestCase):
 
     def test_run_command_returns_exit_1_when_the_command_cannot_start(self):
         with mock.patch.object(shell.subprocess, "run", side_effect=FileNotFoundError("none")):
-            self.assertEqual(shell.run_command(("work-status",)), (1, ""))
+            self.assertEqual(shell.run_command(("work-status",)), (1, None))
 
     def test_only_the_shells_real_run_command_starts_a_process(self):
         found = []

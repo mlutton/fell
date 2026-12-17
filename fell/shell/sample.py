@@ -88,6 +88,14 @@ def read_json(path, name):
         raise Unreadable(f"{name}: is not usable JSON ({error})") from error
 
 
+def _is_regular(path):
+    """True for a regular file (not a link, folder or anything else); False when it cannot be looked at."""
+    try:
+        return stat.S_ISREG(os.lstat(path).st_mode)
+    except OSError:
+        return False
+
+
 def load_folder(folder):
     """({file name: parsed JSON or NOT_JSON} for every file but reads.json, the manifest), else Unreadable.
 
@@ -104,7 +112,7 @@ def load_folder(folder):
         path = os.path.join(folder, name)
         if not name.endswith(".json"):
             files[name] = NOT_JSON
-        elif not stat.S_ISREG(os.lstat(path).st_mode):
+        elif not _is_regular(path):
             files[name + "/"] = NOT_JSON
         elif name != manifest_name:
             files[name] = read_json(path, name)
@@ -134,11 +142,11 @@ def check_folder(folder):
 
 
 def run_command(argv):
-    """(exit code, standard output text) of one Home command; (1, "") when it cannot start or runs too long."""
+    """(exit code, standard output text) of one Home command; (1, None) when it cannot start or runs too long."""
     try:
         done = subprocess.run(list(argv), capture_output=True, text=True, timeout=RUN_SECONDS, check=False)
     except (OSError, subprocess.SubprocessError):
-        return (1, "")
+        return (1, None)
     return (done.returncode, done.stdout)
 
 

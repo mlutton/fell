@@ -15,6 +15,10 @@ Exit codes:
   100000 bytes, is not UTF-8, is not JSON, or holds a duplicate key (one line on standard error)
 - 3: usage
 
+If the output stream cannot be written (closed, full, a pipe that went away) the command ends with
+a traceback or a shell's 120 and a non-zero exit, none of the codes above; it never prints `sample ok`
+in that case. This is a known gap, accepted for an environment that is not Fell's.
+
 `read_all(env, run_home, now)` is what the reader calls. It never starts a Home command itself:
 for the sample it reads the manifest's files, and for `home` it calls the `run_home` it was handed
 once per command. The real `run_home` is `run_command`. A setting that is unset or not allowed raises
@@ -184,12 +188,15 @@ def read_all(env, run_home, now):
 
 
 def _say(stream, line):
-    """Write one line; a character the stream's own encoding cannot hold is shown escaped (`\\u65e5`).
+    """Write one line; a control character, or a character the stream's own encoding cannot hold, is shown escaped (`\\u65e5`).
 
     A key in a file may hold any character, including a lone surrogate; the stream may be UTF-8,
     ASCII or Latin-1. Printing never raises: an encoding Python does not know is treated as ASCII.
     """
     encoding = getattr(stream, "encoding", None) or "utf-8"
+    # A control character (a newline or an escape in a key) would split a problem over several lines or
+    # steer the terminal: show it escaped too.
+    line = "".join(c if c.isprintable() else c.encode("unicode_escape").decode("ascii") for c in line)
     try:
         safe = line.encode(encoding, "backslashreplace").decode(encoding)
     except (LookupError, UnicodeError):

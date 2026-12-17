@@ -116,6 +116,22 @@ class Check(Folder):
                     self.assertEqual(code, 1)
                     self.assertIn("extra key", text)
                     self.assertEqual(text.splitlines()[-1], "sample refused: 1 problems")
+                    if kind == "bmp" and encoding in ("ascii", "latin-1", "cp437"):
+                        self.assertIn("\\u65e5: extra key", text)
+                    if kind == "astral" and encoding in ("ascii", "latin-1", "cp437"):
+                        self.assertIn("\\U0001f331: extra key", text)
+
+    def test_a_control_character_in_a_key_cannot_split_or_steer_a_problem_line(self):
+        value = self.load("work-status-spend.json")
+        value["x\nsample ok: 5 reads, 0 problems\n\x1b[31mred\x7f"] = 1
+        self.save("work-status-spend.json", value)
+        code, out, err = run(["check", str(self.folder)])
+        self.assertEqual((code, err), (1, ""))
+        lines = out.splitlines()
+        self.assertEqual(len(lines), 2, lines)
+        self.assertNotIn("\x1b", out)
+        self.assertNotIn("\x7f", out)
+        self.assertEqual(lines[-1], "sample refused: 1 problems")
 
     def test_a_stream_with_an_unknown_encoding_name_still_prints(self):
         class Odd:

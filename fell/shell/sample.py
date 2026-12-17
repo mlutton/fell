@@ -184,7 +184,8 @@ def read_all(env, run_home, now):
 
 
 def _say(stream, line):
-    stream.write(line + "\n")
+    """Write one line; a character the stream cannot hold (a lone surrogate in a key) is shown escaped."""
+    stream.write(line.encode("utf-8", "backslashreplace").decode("utf-8") + "\n")
 
 
 def main(argv, env, out, err):

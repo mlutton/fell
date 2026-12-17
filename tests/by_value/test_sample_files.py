@@ -80,7 +80,7 @@ def made_up_problems(value):
             if year != "2031":
                 problems.append(f"the date in {text!r} is not in 2031")
         for word in FORBIDDEN:
-            if word in text:
+            if word.lower() in text.lower():
                 problems.append(f"{text!r} holds a forbidden literal")
     for text in values_of_key(value, ("repo", "repository")):
         if not text.startswith("sample-org/"):
@@ -108,6 +108,8 @@ class MadeUpNames(unittest.TestCase):
             "a time in another year": {"read_at": "2030-03-05T12:00:00Z"},
             "a date in another year": {"added": "2032-03-05"},
             "the owner's login": {"title": "by " + "ml" + "ut" + "ton"},
+            "the owner's login in capitals": {"title": "by " + "Ml" + "Ut" + "Ton"},
+            "the owner's login in upper case": {"title": "BY " + "ML" + "UT" + "TON"},
             "an at sign": {"title": "a" + "@" + "b"},
             "a home folder": {"title": "/ho" + "me/x"},
             "a temporary folder": {"title": "/t" + "mp/x"},

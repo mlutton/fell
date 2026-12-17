@@ -91,6 +91,15 @@ class Check(Folder):
         self.assertEqual((code, out), (2, ""))
         self.assertEqual(len(err.splitlines()), 1, err)
 
+    def test_a_key_that_cannot_be_printed_is_shown_escaped_and_exits_1(self):
+        value = self.load("work-status-spend.json")
+        value["\ud800"] = 1
+        self.save("work-status-spend.json", value)
+        code, out, err = run(["check", str(self.folder)])
+        self.assertEqual((code, err), (1, ""))
+        self.assertIn("work-status-spend.json: \\ud800: extra key", out)
+        self.assertEqual(out.splitlines()[-1], "sample refused: 1 problems")
+
     def test_a_missing_required_file_exits_2(self):
         for name in ("reads.json", "plan-view.json", "work-status-spend.json", "work-status-both.json"):
             with self.subTest(name=name):

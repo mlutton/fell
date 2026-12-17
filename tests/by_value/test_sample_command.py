@@ -100,6 +100,37 @@ class Check(Folder):
         self.assertIn("work-status-spend.json: \\ud800: extra key", out)
         self.assertEqual(out.splitlines()[-1], "sample refused: 1 problems")
 
+    def test_a_key_is_shown_escaped_on_every_kind_of_stream(self):
+        keys = {"ascii": "plain", "bmp": "\u65e5", "latin1": "\u00e9", "astral": "\U0001f331", "surrogate": "\ud800"}
+        for encoding in ("utf-8", "ascii", "latin-1", "cp437"):
+            for kind, key in keys.items():
+                with self.subTest(encoding=encoding, kind=kind):
+                    value = json.loads((SAMPLE / "work-status-spend.json").read_text(encoding="utf-8"))
+                    value[key] = 1
+                    self.save("work-status-spend.json", value)
+                    out = io.TextIOWrapper(io.BytesIO(), encoding=encoding, errors="strict")
+                    err = io.TextIOWrapper(io.BytesIO(), encoding=encoding, errors="strict")
+                    code = shell.main(["check", str(self.folder)], {}, out, err)
+                    out.flush()
+                    text = out.buffer.getvalue().decode(encoding)
+                    self.assertEqual(code, 1)
+                    self.assertIn("extra key", text)
+                    self.assertEqual(text.splitlines()[-1], "sample refused: 1 problems")
+
+    def test_a_stream_with_an_unknown_encoding_name_still_prints(self):
+        class Odd:
+            encoding = "no-such-codec"
+
+            def __init__(self):
+                self.text = ""
+
+            def write(self, text):
+                self.text += text
+
+        stream = Odd()
+        shell._say(stream, "a \u65e5 b")
+        self.assertEqual(stream.text, "a \\u65e5 b\n")
+
     def test_a_missing_required_file_exits_2(self):
         for name in ("reads.json", "plan-view.json", "work-status-spend.json", "work-status-both.json"):
             with self.subTest(name=name):

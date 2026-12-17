@@ -184,8 +184,17 @@ def read_all(env, run_home, now):
 
 
 def _say(stream, line):
-    """Write one line; a character the stream cannot hold (a lone surrogate in a key) is shown escaped."""
-    stream.write(line.encode("utf-8", "backslashreplace").decode("utf-8") + "\n")
+    """Write one line; a character the stream's own encoding cannot hold is shown escaped (`\\u65e5`).
+
+    A key in a file may hold any character, including a lone surrogate; the stream may be UTF-8,
+    ASCII or Latin-1. Printing never raises: an encoding Python does not know is treated as ASCII.
+    """
+    encoding = getattr(stream, "encoding", None) or "utf-8"
+    try:
+        safe = line.encode(encoding, "backslashreplace").decode(encoding)
+    except (LookupError, UnicodeError):
+        safe = line.encode("ascii", "backslashreplace").decode("ascii")
+    stream.write(safe + "\n")
 
 
 def main(argv, env, out, err):

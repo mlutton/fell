@@ -3,6 +3,7 @@ this machine's own address on the app's port. By the Flask test client for each 
 and over a real Werkzeug server for the two cases the client cannot make (an absolute-form request
 target, and no `Host` header at all)."""
 
+import logging
 import socket
 import threading
 import unittest
@@ -97,6 +98,7 @@ class OverARealServer(unittest.TestCase):
     """What a test client cannot send: an absolute-form target and a request without `Host`."""
 
     def setUp(self):
+        logging.getLogger("werkzeug").setLevel(logging.ERROR)
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0))
             self.port = probe.getsockname()[1]
@@ -162,9 +164,8 @@ class TheServerIsLocalAndPlain(unittest.TestCase):
         self.assertEqual((host, port), ("127.0.0.1", 8420))
 
     def test_the_source_never_asks_for_a_special_mode_or_an_open_address(self):
-        text_of = lambda path: path.read_text(encoding="utf-8")  # noqa: E731
         for path in sorted((ROOT / "fell").rglob("*.py")):
-            body = text_of(path).lower()
+            body = path.read_text(encoding="utf-8").lower()
             for word in ("de" + "bug", "use_re" + "loader", "0.0.0.0", 'host="::"'):
                 self.assertNotIn(word, body, (str(path), word))
 

@@ -177,10 +177,6 @@ def create_app(port, kept, clock, design=DESIGN):
         # The type is named here: the machine's own table of types is not trusted.
         return Response(font, content_type="font/woff2")
 
-    @app.errorhandler(404)
-    def not_found(_error):
-        return Response("Not found", status=404, mimetype="text/plain")
-
     return app
 
 

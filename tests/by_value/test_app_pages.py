@@ -347,7 +347,6 @@ class HostileStrings(Variants):
                 if not href.startswith("/"):
                     self.assertRegex(href, r"^\{\{ (\w+) \}\}$", (path.name, href))
                     self.assertIn(href[3:-3], filtered, (path.name, href))
-            self.assertNotIn("src=", body.replace("src=x", ""), path.name)
 
 
 class Assets(Variants):

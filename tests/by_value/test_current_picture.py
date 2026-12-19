@@ -9,7 +9,7 @@ import json
 import unittest
 from pathlib import Path
 
-from fell.core.picture import NOT_JSON, POLL_SECONDS, STALE_SECONDS, current_picture
+from fell.core.picture import NOT_JSON, POLL_SECONDS, STALE_SECONDS, current_picture, remember
 from fell.core.shapes import parse_time
 
 SAMPLE = Path(__file__).resolve().parents[2] / "sample"
@@ -225,7 +225,6 @@ class NothingChanged(Picture):
         self.assertEqual(again["not_read"], ["a/b"])
 
 
-from fell.core.picture import remember
 
 
 class Remember(Picture):

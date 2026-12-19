@@ -137,7 +137,7 @@ class NowView(unittest.TestCase):
         read = (FEED, BOTH_AT, 3, self.value)
         return current_picture([read], NOW, (FEED,))[FEED]
 
-    def test_the_sample_row_at_the_sampless_now(self):
+    def test_the_sample_row_at_the_samples_own_now(self):
         view = now_view(self.sample_row(), NOW)
         self.assertEqual(sorted(view), VIEW_KEYS)
         self.assertEqual(view["mode"], "items")

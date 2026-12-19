@@ -3,26 +3,28 @@
     python3 -m fell.shell.sample check [DIR]    check the sample folder (default: FELL_SAMPLE_DIR, else `sample`)
     python3 -m fell.shell.sample source         print the source the setting FELL_SOURCE picks
 
-`check` reads the folder, hands the parsed files to the core's checks, prints one line per
-problem, and last `sample ok: <R> reads, 0 problems` or `sample refused: <P> problems`.
+`check` loads the folder (`load_folder`), hands the parsed files to the core's `sample_problems`,
+prints one line per problem, and last `sample ok: <R> reads, 0 problems` or `sample refused: <P> problems`.
 
 Exit codes:
 
 - 0: ok (`check` found no problem; `source` printed `source: sample` or `source: home`)
 - 1: problems found (`check`), or FELL_SOURCE is unset or not one of the two allowed values
   (`source`, one line on standard error)
-- 2: the sample could not be read: the folder or a required file is missing, a file is over
-  100000 bytes, is not UTF-8, is not JSON, or holds a duplicate key (one line on standard error)
+- 2: the sample could not be read: the folder or a required file is missing, a required file is a
+  link or not a regular file, a file is over 100000 bytes, is not UTF-8, is not JSON, or holds a
+  duplicate key (one line on standard error)
 - 3: usage
 
 If the output stream cannot be written (closed, full, a pipe that went away) the command ends with
 a traceback or a shell's 120 and a non-zero exit, none of the codes above; it never prints `sample ok`
 in that case. This is a known gap, accepted for an environment that is not Fell's.
 
-`read_all(env, run_home, now)` is what the reader calls. It never starts a Home command itself:
-for the sample it reads the manifest's files, and for `home` it calls the `run_home` it was handed
-once per command. The real `run_home` is `run_command`. A setting that is unset or not allowed raises
-`SourceRefused`; the shell never falls back to Home.
+`read_all(env, run_home, now)` is what the reader calls, and hands back reads as `(feed, at, exit,
+value)`. It never starts a Home command itself: for the sample it loads the folder the way `check`
+does, and for `home` it calls the `run_home` it was handed once per command. The real `run_home` is
+`run_command`. A setting that is unset or not allowed raises `SourceRefused`; the shell never falls
+back to Home.
 """
 
 import json
@@ -31,8 +33,9 @@ import stat
 import subprocess
 import sys
 
-from fell.core.sample_check import NOT_JSON, consistency_problems, coverage_problems, manifest_problems
-from fell.core.shapes import FILE_OF_KIND, KIND_READS, SAMPLE_KINDS, parse_time, plain_file_name, shape_problems
+from fell.core.picture import NOT_JSON
+from fell.core.sample_check import sample_problems
+from fell.core.shapes import FILE_OF_KIND, KIND_READS, SAMPLE_KINDS, plain_file_name, shape_problems
 from fell.core.source import HOME_READS, SOURCE_HOME, sample_folder, source_of
 
 MAX_FILE_BYTES = 100000
@@ -104,7 +107,8 @@ def load_folder(folder):
     """({file name: parsed JSON or NOT_JSON} for every file but reads.json, the manifest), else Unreadable.
 
     A folder entry that is not a regular file is named with a trailing `/` and holds NOT_JSON, so
-    the core reports it. The manifest and the three kind files are required.
+    the core reports it; but one of the three kind files that is a link or not a regular file is
+    refused here, as `<name>: not a regular file`. The manifest and the three kind files are required.
     """
     try:
         names = sorted(os.listdir(folder))
@@ -112,11 +116,14 @@ def load_folder(folder):
         raise Unreadable(f"{folder}: the sample folder cannot be read ({error.strerror})") from error
     files = {}
     manifest_name = FILE_OF_KIND[KIND_READS]
+    kind_names = [FILE_OF_KIND[kind] for kind in SAMPLE_KINDS]
     for name in names:
         path = os.path.join(folder, name)
         if not name.endswith(".json"):
             files[name] = NOT_JSON
         elif not _is_regular(path):
+            if name in kind_names:
+                raise Unreadable(f"{name}: not a regular file")
             files[name + "/"] = NOT_JSON
         elif name != manifest_name:
             files[name] = read_json(path, name)
@@ -131,18 +138,7 @@ def load_folder(folder):
 def check_folder(folder):
     """(problem lines, number of reads) for a sample folder; raises Unreadable."""
     files, manifest = load_folder(folder)
-    problems = [f"{FILE_OF_KIND[KIND_READS]}: {line}" for line in shape_problems(KIND_READS, manifest)]
-    parsed = {KIND_READS: manifest}
-    for kind in SAMPLE_KINDS:
-        name = FILE_OF_KIND[kind]
-        problems.extend(f"{name}: {line}" for line in shape_problems(kind, files[name]))
-        parsed[kind] = files[name]
-    if problems:
-        return problems, None
-    problems.extend(manifest_problems(manifest, files))
-    problems.extend(consistency_problems(parsed))
-    problems.extend(coverage_problems(parsed, parse_time(manifest["now"])))
-    return problems, len(manifest["reads"])
+    return sample_problems(manifest, files)
 
 
 def run_command(argv):
@@ -154,11 +150,34 @@ def run_command(argv):
     return (done.returncode, done.stdout)
 
 
-def read_all(env, run_home, now):
-    """Every read of the chosen source, as tuples `(source, at, exit, text or None)`.
+def _parsed_or_not_json(text):
+    """The parsed value of a command's printed text; None for no text, NOT_JSON for text that does not parse."""
+    if text is None:
+        return None
+    try:
+        return parse_json(text)
+    except (ValueError, RecursionError):
+        return NOT_JSON
 
-    Sample: the manifest's reads in file order, each with its file's text; `now` and `run_home` are
-    not used. Home: `run_home(argv)` once per command of HOME_READS, each stamped `now`.
+
+def _listed_value(folder, files, manifest_name, name):
+    """The parsed value of the file a read lists, else Unreadable."""
+    if not plain_file_name(name):
+        raise Unreadable(f"{manifest_name}: {name!r} is not a bare file name")
+    if name not in files:
+        if name + "/" in files:
+            raise Unreadable(f"{name}: not a regular file")
+        raise Unreadable(f"{name}: missing from {folder}")
+    return files[name]
+
+
+def read_all(env, run_home, now):
+    """Every read of the chosen source, as tuples `(feed, at, exit, value)`.
+
+    `value` is the parsed JSON, `None` when there is no text or no file, and `NOT_JSON` when there
+    was text that did not parse. Sample: the manifest's reads in file order, each with the parsed
+    file it lists, from the same loader `check` uses; `now` and `run_home` are not used. Home:
+    `run_home(argv)` once per command of HOME_READS, each stamped `now`, its text parsed.
     Raises SourceRefused for a setting that is not allowed and Unreadable for a bad sample.
     """
     source, problem = source_of(env)
@@ -168,22 +187,20 @@ def read_all(env, run_home, now):
         reads = []
         for name, argv in HOME_READS:
             code, text = run_home(argv)
-            reads.append((name, now, code, text))
+            reads.append((name, now, code, _parsed_or_not_json(text)))
         return reads
     folder = sample_folder(env)
     manifest_name = FILE_OF_KIND[KIND_READS]
-    manifest = read_json(os.path.join(folder, manifest_name), manifest_name)
+    files, manifest = load_folder(folder)
     problems = shape_problems(KIND_READS, manifest)
     if problems:
         raise Unreadable(f"{manifest_name}: {problems[0]}")
     reads = []
     for read in manifest["reads"]:
-        text = None
+        value = None
         if read["file"] is not None:
-            if not plain_file_name(read["file"]):
-                raise Unreadable(f"{manifest_name}: {read['file']!r} is not a bare file name")
-            text = read_text(os.path.join(folder, read["file"]), read["file"])
-        reads.append((read["source"], read["at"], read["exit"], text))
+            value = _listed_value(folder, files, manifest_name, read["file"])
+        reads.append((read["feed"], read["at"], read["exit"], value))
     return reads
 
 

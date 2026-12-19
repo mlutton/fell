@@ -172,13 +172,21 @@ class ShapeProblems(unittest.TestCase):
     def test_shape_problems_checks_the_manifest(self):
         value = fx.reads()
         value["reads"][0]["exit"] = 4
-        value["reads"][1]["source"] = "spend"
+        value["reads"][1]["feed"] = "spend"
         value["reads"][2]["exit"] = True
         problems = shape_problems("reads", value)
         self.assertEqual(len(problems), 3, problems)
         self.assertTrue(holds(problems, "reads[0].exit", "one of 0, 1, 2, 3"), problems)
-        self.assertTrue(holds(problems, "reads[1].source", "one of"), problems)
+        self.assertTrue(holds(problems, "reads[1].feed", "one of"), problems)
         self.assertTrue(holds(problems, "reads[2].exit", "one of 0, 1, 2, 3", "bool"), problems)
+
+    def test_shape_problems_refuses_the_old_source_key_of_a_read_by_name(self):
+        value = fx.reads()
+        value["reads"][0]["source"] = value["reads"][0].pop("feed")
+        problems = shape_problems("reads", value)
+        self.assertEqual(len(problems), 2, problems)
+        self.assertTrue(holds(problems, "reads[0].feed", "missing key"), problems)
+        self.assertTrue(holds(problems, "reads[0].source", "extra key"), problems)
 
     def test_shape_problems_makes_an_unknown_kind_one_problem(self):
         for kind in ("nonsense", "", None, ["plan-view"]):

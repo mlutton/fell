@@ -108,10 +108,10 @@ def reads():
     return {
         "version": 1, "now": NOW,
         "reads": [
-            {"source": "work-status-both", "at": TIME_BOTH, "exit": 0, "file": "work-status-both.json"},
-            {"source": "work-status-spend", "at": TIME_SPEND, "exit": 0, "file": "work-status-spend.json"},
-            {"source": "plan-view", "at": TIME_PLAN, "exit": 0, "file": "plan-view.json"},
-            {"source": "plan-view", "at": TIME_PLAN_FAILED, "exit": 1, "file": None},
+            {"feed": "work-status-both", "at": TIME_BOTH, "exit": 0, "file": "work-status-both.json"},
+            {"feed": "work-status-spend", "at": TIME_SPEND, "exit": 0, "file": "work-status-spend.json"},
+            {"feed": "plan-view", "at": TIME_PLAN, "exit": 0, "file": "plan-view.json"},
+            {"feed": "plan-view", "at": TIME_PLAN_FAILED, "exit": 1, "file": None},
         ],
     }
 

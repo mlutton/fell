@@ -1,4 +1,4 @@
-"""Which source the reader takes: the FELL_SOURCE decision, and `read_all` with a handed-in `run_home`."""
+"""Which source the reader takes: the FELL_SOURCE decision, and `read_all` with a handed-in `run_home`, its values parsed."""
 
 import json
 import shutil
@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 import sample_fixtures as fx
+from fell.core.picture import NOT_JSON
 from fell.core.source import ALLOWED_SOURCES, HOME_READS, sample_folder, source_of
 from fell.shell import sample as shell
 
@@ -61,11 +62,11 @@ class ReadAll(unittest.TestCase):
         manifest = json.loads((SAMPLE / "reads.json").read_text(encoding="utf-8"))
         self.assertEqual(len(reads), len(manifest["reads"]))
         for read, entry in zip(reads, manifest["reads"]):
-            self.assertEqual(read[:3], (entry["source"], entry["at"], entry["exit"]))
+            self.assertEqual(read[:3], (entry["feed"], entry["at"], entry["exit"]))
             if entry["file"] is None:
                 self.assertIsNone(read[3])
             else:
-                self.assertEqual(read[3], (SAMPLE / entry["file"]).read_text(encoding="utf-8"))
+                self.assertEqual(read[3], json.loads((SAMPLE / entry["file"]).read_text(encoding="utf-8")))
 
     def test_sample_source_ignores_now(self):
         first = shell.read_all(self.env(), Refusing(self), "2031-03-05T12:00:00Z")
@@ -85,7 +86,24 @@ class ReadAll(unittest.TestCase):
         self.assertIn("plan-view", calls[1])
         self.assertTrue(all(isinstance(argv, tuple) for argv in calls))
         self.assertEqual(calls, [argv for _, argv in HOME_READS])
-        self.assertEqual(reads, [("work-status-both", "2031-03-05T12:00:00Z", 0, "{}"), ("plan-view", "2031-03-05T12:00:00Z", 0, "{}")])
+        self.assertEqual(reads, [("work-status-both", "2031-03-05T12:00:00Z", 0, {}), ("plan-view", "2031-03-05T12:00:00Z", 0, {})])
+
+    def test_home_source_parses_the_text_and_marks_text_that_does_not_parse(self):
+        texts = {"work-status": '{"a": [1, 2]}', "plan-view": "not json"}
+        reads = shell.read_all({"FELL_SOURCE": "home"}, lambda argv: (0, texts[argv[0]]), fx.NOW)
+        self.assertEqual([read[3] for read in reads], [{"a": [1, 2]}, NOT_JSON])
+
+    def test_home_source_gives_none_for_no_text_and_not_json_for_an_empty_string(self):
+        reads = shell.read_all({"FELL_SOURCE": "home"}, lambda argv: (1, None), fx.NOW)
+        self.assertEqual([read[3] for read in reads], [None, None])
+        reads = shell.read_all({"FELL_SOURCE": "home"}, lambda argv: (0, ""), fx.NOW)
+        self.assertEqual([read[3] for read in reads], [NOT_JSON, NOT_JSON])
+
+    def test_home_source_treats_a_duplicate_key_nan_and_deep_nesting_as_not_json(self):
+        for text in ('{"a": 1, "a": 2}', '{"a": NaN}', "[" * 100000 + "]" * 100000):
+            with self.subTest(text=text[:20]):
+                reads = shell.read_all({"FELL_SOURCE": "home"}, lambda argv: (0, text), fx.NOW)
+                self.assertEqual([read[3] for read in reads], [NOT_JSON, NOT_JSON])
 
     def test_home_source_keeps_a_failed_exit(self):
         reads = shell.read_all({"FELL_SOURCE": "home"}, lambda argv: (1, ""), "2031-03-05T12:00:00Z")
@@ -143,7 +161,61 @@ class ReadAll(unittest.TestCase):
             (folder / "plan-view.json").symlink_to(target)
             with self.assertRaises(shell.Unreadable) as caught:
                 shell.read_all({"FELL_SOURCE": "sample", "FELL_SAMPLE_DIR": str(folder)}, Refusing(self), fx.NOW)
-            self.assertIn("not a regular file", str(caught.exception))
+            self.assertEqual(str(caught.exception), "plan-view.json: not a regular file")
+
+    def test_a_listed_file_that_is_a_link_but_not_a_kind_file_keeps_its_line(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            folder = Path(scratch) / "sample"
+            shutil.copytree(SAMPLE, folder)
+            shutil.copy(folder / "plan-view.json", folder / "extra.json")
+            (folder / "extra.json").unlink()
+            (folder / "extra.json").symlink_to(folder / "plan-view.json")
+            manifest = json.loads((folder / "reads.json").read_text(encoding="utf-8"))
+            manifest["reads"][1]["file"] = "extra.json"
+            (folder / "reads.json").write_text(json.dumps(manifest), encoding="utf-8")
+            with self.assertRaises(shell.Unreadable) as caught:
+                shell.read_all({"FELL_SOURCE": "sample", "FELL_SAMPLE_DIR": str(folder)}, Refusing(self), fx.NOW)
+            self.assertEqual(str(caught.exception), "extra.json: not a regular file")
+
+    def test_a_listed_file_that_is_not_in_the_folder_is_unreadable(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            folder = Path(scratch) / "sample"
+            shutil.copytree(SAMPLE, folder)
+            manifest = json.loads((folder / "reads.json").read_text(encoding="utf-8"))
+            manifest["reads"][1]["file"] = "absent.json"
+            (folder / "reads.json").write_text(json.dumps(manifest), encoding="utf-8")
+            with self.assertRaises(shell.Unreadable) as caught:
+                shell.read_all({"FELL_SOURCE": "sample", "FELL_SAMPLE_DIR": str(folder)}, Refusing(self), fx.NOW)
+            self.assertEqual(str(caught.exception), f"absent.json: missing from {folder}")
+
+    def test_a_file_over_the_size_limit_or_a_missing_kind_file_is_unreadable_for_read_all_too(self):
+        for name in ("plan-view.json", "work-status-spend.json"):
+            with self.subTest(name=name, case="oversize"):
+                with tempfile.TemporaryDirectory() as scratch:
+                    folder = Path(scratch) / "sample"
+                    shutil.copytree(SAMPLE, folder)
+                    (folder / name).write_text(" " * (shell.MAX_FILE_BYTES + 1), encoding="utf-8")
+                    with self.assertRaises(shell.Unreadable) as caught:
+                        shell.read_all({"FELL_SOURCE": "sample", "FELL_SAMPLE_DIR": str(folder)}, Refusing(self), fx.NOW)
+                    self.assertIn(name, str(caught.exception))
+            with self.subTest(name=name, case="missing"):
+                with tempfile.TemporaryDirectory() as scratch:
+                    folder = Path(scratch) / "sample"
+                    shutil.copytree(SAMPLE, folder)
+                    (folder / name).unlink()
+                    with self.assertRaises(shell.Unreadable) as caught:
+                        shell.read_all({"FELL_SOURCE": "sample", "FELL_SAMPLE_DIR": str(folder)}, Refusing(self), fx.NOW)
+                    self.assertEqual(str(caught.exception), f"{name}: missing from {folder}")
+
+    def test_a_kind_file_that_is_a_folder_is_not_a_regular_file(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            folder = Path(scratch) / "sample"
+            shutil.copytree(SAMPLE, folder)
+            (folder / "plan-view.json").unlink()
+            (folder / "plan-view.json").mkdir()
+            with self.assertRaises(shell.Unreadable) as caught:
+                shell.read_all({"FELL_SOURCE": "sample", "FELL_SAMPLE_DIR": str(folder)}, Refusing(self), fx.NOW)
+            self.assertEqual(str(caught.exception), "plan-view.json: not a regular file")
 
     def test_a_bad_manifest_is_unreadable(self):
         with tempfile.TemporaryDirectory() as scratch:

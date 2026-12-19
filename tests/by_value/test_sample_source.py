@@ -99,11 +99,21 @@ class ReadAll(unittest.TestCase):
         reads = shell.read_all({"FELL_SOURCE": "home"}, lambda argv: (0, ""), fx.NOW)
         self.assertEqual([read[3] for read in reads], [NOT_JSON, NOT_JSON])
 
-    def test_home_source_treats_a_duplicate_key_nan_and_deep_nesting_as_not_json(self):
-        for text in ('{"a": 1, "a": 2}', '{"a": NaN}', "[" * 100000 + "]" * 100000):
-            with self.subTest(text=text[:20]):
+    def test_home_source_treats_a_duplicate_key_and_nan_as_not_json(self):
+        for text in ('{"a": 1, "a": 2}', '{"a": NaN}'):
+            with self.subTest(text=text):
                 reads = shell.read_all({"FELL_SOURCE": "home"}, lambda argv: (0, text), fx.NOW)
                 self.assertEqual([read[3] for read in reads], [NOT_JSON, NOT_JSON])
+
+    def test_home_source_never_raises_on_deeply_nested_text(self):
+        """A parser may refuse the depth (`NOT_JSON`) or, on a newer Python, read it; either way no exception.
+
+        The result is not compared or printed as a whole: a deep value breaks the test runner's own diff.
+        """
+        text = "[" * 100000 + "]" * 100000
+        reads = shell.read_all({"FELL_SOURCE": "home"}, lambda argv: (0, text), fx.NOW)
+        for read in reads:
+            self.assertTrue(read[3] is NOT_JSON or isinstance(read[3], list))
 
     def test_home_source_keeps_a_failed_exit(self):
         reads = shell.read_all({"FELL_SOURCE": "home"}, lambda argv: (1, ""), "2031-03-05T12:00:00Z")

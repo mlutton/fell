@@ -24,7 +24,7 @@ Decisions and History have a place in the navigation and no screen.
 - **The width.** `.fell` is a size container. Below 680 px of its own width the phone layout applies, so a narrow pane gets it too.
 - **The read line.** Every screen says when its data was read and how old that is. A screen fed by two reads names both. When the screen's main read fails, the line becomes a solid band across the page; a second read that fails is a plain line. On Now and Work the heading moves to the past tense ("4 things needed you at 11:58").
 - **Empty is not failed.** "Nothing needs you" appears only after a good read.
-- **Gold is rare.** It marks the count in the navigation and the longest wait, and nothing else. There is no red: a failure is the solid band.
+- **Gold is rare.** It marks the count in the navigation and the longest wait: the bar in light, the bar and its time in dark. With nothing waiting there is no count and no wait, and in dark the heading "Nothing needs you" takes the gold instead. There is no red: a failure is the solid band.
 - **The marks.** Part woven is under way, fully woven is done, bare threads are blocked, a dashed outline is not started, a filled square waits on the owner. The words always stand beside the mark.
 - **One action.** Posting an answer on the Ticket screen. Merging is a link to GitHub; releasing a ticket and opening a session are commands shown as text to copy.
 
@@ -36,7 +36,7 @@ Everything shown comes from the files in `sample/`, or is more of the same made-
 - `now-every-kind.html` adds two items the sample does not hold: a session gone quiet, and a wait that ended with no answer.
 - The text in the answer box is made up.
 
-Grouping by lane, and a ticket's title on a running session, come from joining the work read to the plan read by ticket number.
+Grouping by lane, and a ticket's title on a running session, come from joining the work read to the plan read by ticket number. "Blocks" on the Ticket screen is the plan's blocked-by list read from the other side.
 
 ## Fields the screens need and the sample does not hold
 
@@ -52,5 +52,6 @@ A dashed box or a word in brackets stands where each belongs.
 ## Open points
 
 - Nothing in the data says when a read is stale. The mock-ups use 9 minutes, three missed reads if a read is made every 3 minutes.
+- A read can be good but partial: one repository is not read, and the read line says so. The mock-ups still say "Nothing needs you" then, though an item in that repository would be missed.
 - In the sample, pull request 5041 waits to be merged from 09:10 but was opened at 10:10.
 - The pages load the Manrope typeface from Google Fonts. A build should serve the font file itself, so that the page asks nothing of another site.

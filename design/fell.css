@@ -112,7 +112,6 @@
 .t th,.t td{padding:10px 16px 10px 0;text-align:left;vertical-align:top;border-bottom:1px solid var(--line);font-weight:400;overflow-wrap:break-word}
 .t thead th{font-size:12px;font-weight:800;letter-spacing:1.1px;text-transform:uppercase;color:var(--label);padding-block:7px}
 .work .lane~.lane thead th{padding-block:0;border:0;font-size:0;line-height:0} /* named once; still read out */
-.t .r{text-align:right}
 .t :is(th,td):last-child{padding-right:0}
 .t tbody th a{font-weight:600;color:var(--ink);text-decoration:none}
 .fell .t tbody th a:hover{text-decoration:underline}
@@ -125,11 +124,6 @@
 .facts dt{font-size:14px;color:var(--ink-2)}
 .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.72fr);gap:40px}
 .stack{display:flex;flex-direction:column;gap:12px}
-.prose{display:flex;flex-direction:column;gap:9px;max-width:66ch;font-size:16px;line-height:1.5}
-.fell .prose :is(ol,ul){display:flex;flex-direction:column;gap:5px;padding-left:22px}
-.fell .prose ol{list-style:decimal}.fell .prose ul{list-style:disc}
-.scope .prose{font-size:15px}
-.by{font-size:14px;color:var(--ink-2)}
 .answer{display:flex;flex-direction:column;gap:10px;margin-top:14px;padding-top:18px;border-top:1px solid var(--thread)}
 .answer label{color:var(--title);font-size:19px;font-weight:800;letter-spacing:-.4px}
 .fell .answer textarea{width:100%;min-height:124px;padding:11px 13px;border:1px solid var(--thread);border-radius:var(--r);background:var(--ground);color:var(--ink);font:inherit;font-size:16px;line-height:1.5;resize:vertical}
@@ -165,7 +159,6 @@
   .t tbody th{flex:1 0 100%}
   .t td:empty{display:none}
   .t .wide{flex:1 0 100%}
-  .t .r{text-align:left}
   .t td:not(.wide){font-size:14px;color:var(--ink-2)}
   .t td[data-l]::before{content:attr(data-l) " "}
 }

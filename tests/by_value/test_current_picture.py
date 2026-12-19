@@ -9,7 +9,7 @@ import json
 import unittest
 from pathlib import Path
 
-from fell.core.picture import NOT_JSON, POLL_SECONDS, STALE_SECONDS, current_picture
+from fell.core.picture import NOT_JSON, POLL_SECONDS, STALE_SECONDS, current_picture, remember
 from fell.core.shapes import parse_time
 
 SAMPLE = Path(__file__).resolve().parents[2] / "sample"
@@ -223,6 +223,59 @@ class NothingChanged(Picture):
         self.assertEqual(read[3]["not_read"], ["a/b"])
         again = current_picture(reads, NOW, (FEED,))[FEED]
         self.assertEqual(again["not_read"], ["a/b"])
+
+
+
+
+class Remember(Picture):
+    def test_two_good_reads_of_a_feed_leave_the_newer(self):
+        older = self.good_read(FEED, EARLIER)
+        newer = self.good_read(FEED, AT)
+        self.assertEqual(remember([older, newer], [], NOW), [newer])
+
+    def test_a_newer_failed_attempt_leaves_the_older_good_read_and_the_attempt_good_first(self):
+        good = self.good_read(FEED, EARLIER)
+        attempt = self.read(FEED, AT, 1, None)
+        self.assertEqual(remember([good], [attempt], NOW), [good, attempt])
+        self.assertEqual(remember([attempt], [good], NOW), [good, attempt])
+
+    def test_an_older_failed_attempt_is_dropped(self):
+        attempt = self.read(FEED, EARLIER, 1, None)
+        good = self.good_read(FEED, AT)
+        self.assertEqual(remember([attempt, good], [], NOW), [good])
+
+    def test_a_feed_with_no_read_contributes_none_and_other_feeds_are_dropped(self):
+        reads = [
+            self.read("some-other-feed", AT, 0, {}),
+            self.read(FEED, "yesterday", 0, copy.deepcopy(self.values[FEED])),
+            self.good_read(SPEND, AT),
+        ]
+        self.assertEqual(remember(reads, [], NOW), [reads[2]])
+
+    def test_the_order_follows_sample_kinds(self):
+        plan = self.good_read(PLAN, AT)
+        feed = self.good_read(FEED, AT)
+        self.assertEqual(remember([plan, feed], [], NOW), [feed, plan])
+
+    def test_five_rounds_of_six_reads_keep_at_most_six(self):
+        kept = []
+        fresh = []
+        for round_number in range(1, 6):
+            at = f"2031-03-05T11:{round_number:02d}:00Z"
+            for feed in (FEED, SPEND, PLAN):
+                kept.append(self.good_read(feed, at))
+                fresh.append(self.read(feed, at, 1, None))
+        result = remember(kept, fresh, NOW)
+        self.assertLessEqual(len(result), 6)
+        self.assertEqual(len(result), 6)
+        self.assertEqual([read[0] for read in result], [FEED, FEED, SPEND, SPEND, PLAN, PLAN])
+
+    def test_the_input_lists_are_unchanged(self):
+        kept = [self.good_read(FEED, EARLIER)]
+        fresh = [self.read(FEED, AT, 1, None)]
+        before = (copy.deepcopy(kept), copy.deepcopy(fresh))
+        remember(kept, fresh, NOW)
+        self.assertEqual((kept, fresh), before)
 
 
 if __name__ == "__main__":

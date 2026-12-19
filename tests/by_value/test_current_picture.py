@@ -1,6 +1,6 @@
 """Tests of `fell.core.picture`: the current picture of each read, by value on literals.
 
-Every test asserts all six keys of the row and `good` and `attempt` as the tuples given. The valid
+Each test of a row asserts all six keys of it (`problem` is checked by prefix in one case), and `good` and `attempt` as the tuples given. The valid
 values of the three feeds are the sample files, copied before any change.
 """
 

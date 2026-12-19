@@ -141,10 +141,15 @@ def check_folder(folder):
     return sample_problems(manifest, files)
 
 
-def run_command(argv):
-    """(exit code, standard output text) of one Home command; (1, None) when it cannot start or runs too long."""
+def run_command(argv, cwd=None, env=None):
+    """(exit code, standard output text) of one command; (1, None) when it cannot start or runs too long.
+
+    `cwd` is the folder it runs in and `env` the environment it gets, each `None` for the caller's own.
+    This is the only place in Fell that starts a process."""
     try:
-        done = subprocess.run(list(argv), capture_output=True, text=True, timeout=RUN_SECONDS, check=False)
+        done = subprocess.run(
+            list(argv), capture_output=True, text=True, timeout=RUN_SECONDS, check=False, cwd=cwd, env=env
+        )
     except (OSError, subprocess.SubprocessError):
         return (1, None)
     return (done.returncode, done.stdout)

@@ -141,6 +141,20 @@ class ReadAll(unittest.TestCase):
         with mock.patch.object(shell.subprocess, "run", side_effect=FileNotFoundError("none")):
             self.assertEqual(shell.run_command(("work-status",)), (1, None))
 
+    def test_run_command_passes_no_folder_and_no_environment_by_default(self):
+        done = mock.Mock(returncode=0, stdout="x")
+        with mock.patch.object(shell.subprocess, "run", return_value=done) as run:
+            self.assertEqual(shell.run_command(("work-status",)), (0, "x"))
+        self.assertIsNone(run.call_args.kwargs["cwd"])
+        self.assertIsNone(run.call_args.kwargs["env"])
+
+    def test_run_command_passes_the_folder_and_the_environment_it_is_given(self):
+        done = mock.Mock(returncode=0, stdout="x")
+        with mock.patch.object(shell.subprocess, "run", return_value=done) as run:
+            shell.run_command(("work-status",), cwd="a-folder", env={"K": "v"})
+        self.assertEqual(run.call_args.kwargs["cwd"], "a-folder")
+        self.assertEqual(run.call_args.kwargs["env"], {"K": "v"})
+
     def test_only_the_shells_real_run_command_starts_a_process(self):
         found = []
         for path in sorted((ROOT / "fell").rglob("*.py")):

@@ -2,10 +2,10 @@
   "version": 1,
   "now": "2031-03-05T12:00:00Z",
   "reads": [
-    {"source": "work-status-spend", "at": "2031-03-05T10:15:00Z", "exit": 0, "file": "work-status-spend.json"},
-    {"source": "plan-view", "at": "2031-03-05T11:50:00Z", "exit": 0, "file": "plan-view.json"},
-    {"source": "work-status-both", "at": "2031-03-05T11:50:00Z", "exit": 2, "file": null},
-    {"source": "plan-view", "at": "2031-03-05T11:57:00Z", "exit": 1, "file": null},
-    {"source": "work-status-both", "at": "2031-03-05T11:58:30Z", "exit": 3, "file": "work-status-both.json"}
+    {"feed": "work-status-spend", "at": "2031-03-05T10:15:00Z", "exit": 0, "file": "work-status-spend.json"},
+    {"feed": "plan-view", "at": "2031-03-05T11:50:00Z", "exit": 0, "file": "plan-view.json"},
+    {"feed": "work-status-both", "at": "2031-03-05T11:50:00Z", "exit": 2, "file": null},
+    {"feed": "plan-view", "at": "2031-03-05T11:57:00Z", "exit": 1, "file": null},
+    {"feed": "work-status-both", "at": "2031-03-05T11:58:30Z", "exit": 3, "file": "work-status-both.json"}
   ]
 }

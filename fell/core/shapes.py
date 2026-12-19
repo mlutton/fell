@@ -30,7 +30,7 @@ KIND_SPEND = "work-status-spend"
 KIND_PLAN = "plan-view"
 KIND_READS = "reads"
 SAMPLE_KINDS = (KIND_BOTH, KIND_SPEND, KIND_PLAN)
-SOURCES = SAMPLE_KINDS
+FEEDS = SAMPLE_KINDS
 FILE_OF_KIND = {
     KIND_BOTH: "work-status-both.json",
     KIND_SPEND: "work-status-spend.json",
@@ -201,7 +201,7 @@ PLAN_VIEW = _obj({
 READS = _obj({
     "version": VERSION, "now": TIME,
     "reads": _list_of(_obj({
-        "source": ("oneof", SOURCES), "at": TIME, "exit": ("oneof", (0, 1, 2, 3)), "file": _opt(STR),
+        "feed": ("oneof", FEEDS), "at": TIME, "exit": ("oneof", (0, 1, 2, 3)), "file": _opt(STR),
     })),
 })
 

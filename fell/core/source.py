@@ -4,20 +4,17 @@
 empty or anything else (`Sample`, ` sample`, `samples`) is a problem that names the value and the
 two allowed ones: the setting fails closed, so a screenshot taken without it cannot show real data.
 
-`newest_per_source(reads)` says, for each source, which read is the newest good one and which is
-the newest attempt. A read is the tuple `(source, at, exit, text)`: `at` a TIME string, `exit` the
-code of the read (0 or 3 is a good read; 3 means part of it was not read), `text` the printed text
-or None. Time is a value: nothing here reads a clock.
+The word "source" here is the setting's: where Fell's reads come from. One read of Home, such as
+`plan-view`, is a "feed" (`fell.core.picture`). `GOOD_EXITS` are the exit codes of a read that
+printed something to look at: 0, or 3 when part of it was not read. Nothing here reads a clock.
 """
-
-from fell.core.shapes import parse_time
 
 SOURCE_SAMPLE = "sample"
 SOURCE_HOME = "home"
 ALLOWED_SOURCES = (SOURCE_SAMPLE, SOURCE_HOME)
 DEFAULT_SAMPLE_DIR = "sample"
 
-# The commands a read of the Home source runs, one per source: the words of each, in order.
+# The commands the `home` source runs, one per feed: the words of each, in order.
 HOME_READS = (
     ("work-status-both", ("work-status", "--json", "--view", "both")),
     ("plan-view", ("plan-view", "--json")),
@@ -41,28 +38,3 @@ def sample_folder(env):
     """The folder of the sample: `FELL_SAMPLE_DIR`, or `sample` when it is unset or empty."""
     value = env.get("FELL_SAMPLE_DIR")
     return value if value else DEFAULT_SAMPLE_DIR
-
-
-def is_good_read(read):
-    """True for a read whose exit is 0 or 3 (it has a file or text to look at)."""
-    return read[2] in GOOD_EXITS
-
-
-def newest_per_source(reads):
-    """{source: (newest good read or None, newest attempt)} for every source that has a read.
-
-    The newest is the latest `at`; of two reads at the same time the one later in the list wins.
-    A read whose `at` is not a TIME is left out: the manifest check names it.
-    """
-    result = {}
-    for read in reads:
-        seconds = parse_time(read[1])
-        if seconds is None:
-            continue
-        good, attempt = result.get(read[0], (None, None))
-        if attempt is None or seconds >= parse_time(attempt[1]):
-            attempt = read
-        if is_good_read(read) and (good is None or seconds >= parse_time(good[1])):
-            good = read
-        result[read[0]] = (good, attempt)
-    return result

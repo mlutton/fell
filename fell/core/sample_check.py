@@ -1,9 +1,11 @@
-"""Checks over the parsed sample files: consistency, the manifest of reads, and coverage of the cases.
+"""Checks over the parsed sample files: the shapes, consistency, the manifest of reads, and coverage of the cases.
 
-All three are pure: values in, a list of problem lines out, `[]` for none. The shell reads the
-files and hands the parsed values over; the shapes of single files are `fell.core.shapes`'s.
-`parsed` is `{kind: value}` for the kinds `work-status-both`, `work-status-spend`, `plan-view`
-and `reads` (the manifest). The functions assume the shape check passed for what they read.
+`sample_problems` runs them all in order; each is pure: values in, a list of problem lines out, `[]`
+for none. The shell reads the files and hands the parsed values over; the shapes of single files are
+`fell.core.shapes`'s. `parsed` is `{kind: value}` for the kinds `work-status-both`,
+`work-status-spend`, `plan-view` and `reads` (the manifest). The functions other than
+`sample_problems` assume the shape check passed for what they read. A file the shell did not parse
+as JSON is `NOT_JSON` (`fell.core.picture`).
 
 Time is a value: `now` is the manifest's `now`, passed in as whole seconds where a function needs
 it; nothing here reads a clock.
@@ -12,15 +14,13 @@ The cases (`CASES`) are what the sample must be able to show; `coverage_problems
 that is missing by its id.
 """
 
-from fell.core.shapes import FILE_OF_KIND, KIND_BOTH, KIND_PLAN, parse_time, plain_file_name
-from fell.core.source import GOOD_EXITS, newest_per_source
+from fell.core.picture import current_picture
+from fell.core.shapes import (
+    FILE_OF_KIND, KIND_BOTH, KIND_PLAN, KIND_READS, SAMPLE_KINDS, parse_time, plain_file_name, shape_problems,
+)
+from fell.core.source import GOOD_EXITS
 
-# A value the shell puts in `parsed_files` for a file it did not parse as JSON.
-NOT_JSON = ()
 README_NAME = "README.md"
-
-FRESH_SECONDS = 180
-STALE_SECONDS = 1800
 
 SECTION_QUESTION = "answer a question"
 SECTION_MERGE = "merge a pull request"
@@ -182,7 +182,7 @@ def manifest_problems(manifest, parsed_files):
     a file the shell did not parse as JSON holds `NOT_JSON`. The rules:
 
     - `now` is a TIME; each read's `at` is a TIME no later than `now`;
-    - exit 0 or 3 lists the source's own file (`FILE_OF_KIND`), which is in the folder, whose
+    - exit 0 or 3 lists the feed's own file (`FILE_OF_KIND`), which is in the folder, whose
       `read_at` equals `at`; exit 3 needs a non-empty `not_read` in it and exit 0 an empty one;
     - exit 1 or 2 lists no file;
     - a file name is a bare name (no folder part, so it cannot leave the folder);
@@ -218,8 +218,8 @@ def manifest_problems(manifest, parsed_files):
 def _good_read_problems(where, read, file, parsed_files, listed):
     if not plain_file_name(file):
         return [f"{where}.file: {file!r} is not a bare file name ending .json"]
-    if file != FILE_OF_KIND.get(read.get("source")):
-        return [f"{where}.file: {file!r} is not the file of source {read.get('source')!r} ({FILE_OF_KIND.get(read.get('source'))})"]
+    if file != FILE_OF_KIND.get(read.get("feed")):
+        return [f"{where}.file: {file!r} is not the file of feed {read.get('feed')!r} ({FILE_OF_KIND.get(read.get('feed'))})"]
     listed.add(file)
     if file not in parsed_files or isinstance(parsed_files[file], tuple):
         return [f"{where}.file: {file} is listed and is not in the sample folder"]
@@ -306,19 +306,27 @@ def _pr_not_read(parsed):
     )
 
 
-def _read_cases(parsed, now):
-    """Which of read-fresh, read-stale, read-failed the manifest shows, as a set of ids."""
+def _read_states(parsed, now):
+    """Which of read-fresh, read-stale, read-failed the manifest shows, as a set of ids.
+
+    The manifest's reads go through `current_picture`, each with the value of the file it lists
+    (`None` for a read that lists none): a feed in state `fresh` shows read-fresh, one in state
+    `stale` read-stale, and one in state `failed` that has a good read read-failed.
+    """
     manifest = parsed.get("reads")
     found = set()
     if manifest is None:
         return found
-    reads = [(read["source"], read["at"], read["exit"], read["file"]) for read in manifest["reads"]]
-    for good, attempt in newest_per_source(reads).values():
-        if attempt[2] in GOOD_EXITS and 0 <= now - parse_time(attempt[1]) <= FRESH_SECONDS:
+    reads = [
+        (read["feed"], read["at"], read["exit"], parsed.get(read["feed"]) if read["file"] is not None else None)
+        for read in manifest["reads"]
+    ]
+    for row in current_picture(reads, now, SAMPLE_KINDS).values():
+        if row["state"] == "fresh":
             found.add("read-fresh")
-        if good is not None and now - parse_time(good[1]) > STALE_SECONDS:
+        if row["state"] == "stale":
             found.add("read-stale")
-        if attempt[2] == 1 and good is not None:
+        if row["state"] == "failed" and row["good"] is not None:
             found.add("read-failed")
     return found
 
@@ -337,9 +345,9 @@ def coverage_problems(parsed, now):
     - `public-pr`: a launch's pull request whose `repository` is not the sample's `repo` and whose
       `url` is on that repository; `pr-not-read`: one whose `state`, `draft` and `opened` are null;
     - `limit-line`: a need with a null `number` in section `not read in full`;
-    - `read-fresh`: a source whose newest attempt is a good read at most 180 s before `now`;
-      `read-stale`: a source whose newest good read is more than 1800 s before `now`;
-      `read-failed`: a source whose newest attempt has exit 1 and that has an earlier good read.
+    - `read-fresh`, `read-stale`, `read-failed`: a feed that `current_picture` gives the state
+      `fresh`, `stale` or `failed` (`failed` with a good read) at `now`, from the manifest's reads
+      and the files they list.
     """
     present = {
         "blocker-question": _has_section(parsed, SECTION_QUESTION),
@@ -355,7 +363,35 @@ def coverage_problems(parsed, now):
             need["number"] is None and need["section"] == SECTION_LIMIT for need in _needs(parsed)
         ),
     }
-    read_cases = _read_cases(parsed, now)
+    read_cases = _read_states(parsed, now)
     for case in ("read-fresh", "read-stale", "read-failed"):
         present[case] = case in read_cases
     return [f"coverage: case {case} is not shown by the sample" for case in CASES if not present[case]]
+
+
+# --- all of it -----------------------------------------------------------------------------
+
+
+def sample_problems(manifest, files):
+    """(problem lines, number of reads or None) for a sample folder's parsed files.
+
+    `manifest` is the parsed `reads.json`. `files` is `{file name: parsed JSON or NOT_JSON}` for
+    every entry of the folder but `reads.json`, as the shell's `load_folder` returns it; the core
+    builds `{kind: value}` from it. First the shape problems of the manifest and of each kind file,
+    each line prefixed `<file name>: `; when there are any, only those come back, with a count of
+    `None`. Otherwise the manifest, consistency and coverage lines, in that order, with the number
+    of reads in the manifest.
+    """
+    manifest_name = FILE_OF_KIND[KIND_READS]
+    problems = [f"{manifest_name}: {line}" for line in shape_problems(KIND_READS, manifest)]
+    parsed = {KIND_READS: manifest}
+    for kind in SAMPLE_KINDS:
+        name = FILE_OF_KIND[kind]
+        problems.extend(f"{name}: {line}" for line in shape_problems(kind, files.get(name)))
+        parsed[kind] = files.get(name)
+    if problems:
+        return problems, None
+    problems.extend(manifest_problems(manifest, files))
+    problems.extend(consistency_problems(parsed))
+    problems.extend(coverage_problems(parsed, parse_time(manifest["now"])))
+    return problems, len(manifest["reads"])

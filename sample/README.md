@@ -15,7 +15,7 @@ These files are the data of Fell's made-up "sample project". They are written by
 | `work-status-both.json` | the work-status read with the `both` view, as JSON |
 | `work-status-spend.json` | the work-status read with the `spend` view, as JSON |
 | `plan-view.json` | the plan-view read, as JSON |
-| `reads.json` | a manifest of read attempts: which source, when, the exit code, and the file (or null) |
+| `reads.json` | a manifest of read attempts: which feed, when, the exit code, and the file (or null) |
 
 Each of the three reads has the `version` 1 shape that `fell/core/shapes.py` describes. Everything in them is made up: ticket and pull request numbers run from 5000 to 5999, every repository is under `sample-org/`, and every date is in 2031.
 

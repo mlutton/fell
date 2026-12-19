@@ -1,13 +1,13 @@
-"""The coverage check, the manifest check and the newest-read rule, by value on literals, and the real files against them."""
+"""The coverage check and the manifest check, by value on literals, and the real files against them."""
 
 import json
 import unittest
 from pathlib import Path
 
 import sample_fixtures as fx
-from fell.core.sample_check import CASES, coverage_problems, manifest_problems
-from fell.core.shapes import parse_time
-from fell.core.source import newest_per_source
+from fell.core.picture import STALE_SECONDS, current_picture
+from fell.core.sample_check import CASES, coverage_problems, manifest_problems, sample_problems
+from fell.core.shapes import SAMPLE_KINDS, parse_time
 
 SAMPLE = Path(__file__).resolve().parents[2] / "sample"
 NOW = parse_time(fx.NOW)
@@ -68,7 +68,7 @@ def break_fresh(parsed):
 
 
 def break_stale(parsed):
-    parsed["reads"]["reads"][1]["at"] = "2031-03-05T11:30:00Z"
+    parsed["reads"]["reads"][1]["at"] = "2031-03-05T11:55:00Z"
 
 
 def break_failed(parsed):
@@ -125,10 +125,10 @@ class Coverage(unittest.TestCase):
         parsed["plan-view"]["components"][0]["in_no_feature"]["tickets"] = [fx.ticket(5005, "blocked", ["#5998"])]
         self.assertIn("blocker-blocked", coverage_problems(parsed, NOW)[0])
 
-    def test_the_freshness_edges_are_180_and_1800_seconds(self):
+    def test_the_freshness_edges_are_stale_seconds_and_one_more(self):
         cases = (
-            (180, "read-fresh", False), (181, "read-fresh", True),
-            (1800, "read-stale", True), (1801, "read-stale", False),
+            (STALE_SECONDS, "read-fresh", False), (STALE_SECONDS + 1, "read-fresh", True),
+            (STALE_SECONDS, "read-stale", True), (STALE_SECONDS + 1, "read-stale", False),
         )
         for age, case, missing in cases:
             with self.subTest(age=age, case=case):
@@ -143,6 +143,35 @@ class Coverage(unittest.TestCase):
         parsed = fx.parsed()
         del parsed["reads"]["reads"][2]
         self.assertIn("read-failed", coverage_problems(parsed, NOW)[0])
+
+    def test_each_read_case_is_missing_when_only_its_own_read_is_taken_out(self):
+        for case, index in (("read-fresh", 0), ("read-stale", 1)):
+            with self.subTest(case=case):
+                parsed = fx.parsed()
+                del parsed["reads"]["reads"][index]
+                problems = coverage_problems(parsed, NOW)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn(case, problems[0])
+        parsed = fx.parsed()
+        del parsed["reads"]["reads"][3]
+        problems = coverage_problems(parsed, NOW)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("read-failed", problems[0])
+
+    def test_the_real_sample_shows_fresh_stale_and_failed_by_three_different_feeds(self):
+        parsed = real_parsed()
+        manifest = parsed["reads"]
+        reads = [
+            (read["feed"], read["at"], read["exit"], parsed[read["feed"]] if read["file"] is not None else None)
+            for read in manifest["reads"]
+        ]
+        rows = current_picture(reads, parse_time(manifest["now"]), SAMPLE_KINDS)
+        self.assertEqual(
+            {feed: (row["state"], row["good_age"], row["problem"]) for feed, row in rows.items()},
+            {"work-status-both": ("fresh", 90, None), "work-status-spend": ("stale", 6300, None),
+             "plan-view": ("failed", 600, "exit 1")},
+        )
+        self.assertEqual(rows["work-status-both"]["not_read"], ["sample-org/sample-extras"])
 
     def test_a_read_after_now_is_not_fresh(self):
         parsed = fx.parsed()
@@ -256,9 +285,9 @@ class Manifest(unittest.TestCase):
                 problems = self.check(lambda m, f: m["reads"][0].update(file=name))
                 self.assertTrue(any("bare file name" in line for line in problems), problems)
 
-    def test_manifest_problems_refuses_a_file_listed_for_another_source(self):
+    def test_manifest_problems_refuses_a_file_listed_for_another_feed(self):
         problems = self.check(lambda m, f: m["reads"][0].update(file="plan-view.json"))
-        self.assertTrue(any("is not the file of source" in line for line in problems), problems)
+        self.assertTrue(any("is not the file of feed" in line for line in problems), problems)
 
     def test_sample_manifest_matches_the_real_folder(self):
         parsed = real_parsed()
@@ -271,40 +300,77 @@ class Manifest(unittest.TestCase):
         self.assertEqual(manifest_problems(parsed["reads"], files), [])
 
 
-class Newest(unittest.TestCase):
-    def test_newest_per_source(self):
-        reads = [
-            ("plan-view", "2031-03-05T11:00:00Z", 0, "a"),
-            ("plan-view", "2031-03-05T11:30:00Z", 3, "b"),
-            ("plan-view", "2031-03-05T11:45:00Z", 1, None),
-            ("work-status-both", "2031-03-05T10:00:00Z", 2, None),
-            ("work-status-spend", "2031-03-05T09:00:00Z", 0, "c"),
-            ("work-status-spend", "2031-03-05T08:00:00Z", 0, "d"),
-        ]
-        newest = newest_per_source(reads)
-        self.assertEqual(newest["plan-view"], (reads[1], reads[2]))
-        self.assertEqual(newest["work-status-both"], (None, reads[3]))
-        self.assertEqual(newest["work-status-spend"], (reads[4], reads[4]))
-        self.assertEqual(set(newest), {"plan-view", "work-status-both", "work-status-spend"})
+class SampleProblems(unittest.TestCase):
+    def test_the_fixture_has_no_problem_and_the_count_is_the_number_of_reads(self):
+        self.assertEqual(sample_problems(fx.reads(), fx.files()), ([], 4))
 
-    def test_newest_per_source_takes_the_later_in_the_list_at_the_same_time(self):
-        first = ("plan-view", "2031-03-05T11:00:00Z", 0, "first")
-        second = ("plan-view", "2031-03-05T11:00:00Z", 0, "second")
-        self.assertEqual(newest_per_source([first, second])["plan-view"], (second, second))
+    def test_a_shape_problem_in_a_file_returns_only_shape_problems_prefixed_with_the_file_name(self):
+        manifest, files = fx.reads(), fx.files()
+        del files["plan-view.json"]["period"]
+        files["extra.json"] = fx.plan()  # a manifest problem too: it must not show
+        files["work-status-both.json"]["running"]["claude"] += 1  # a consistency problem too
+        problems, count = sample_problems(manifest, files)
+        self.assertIsNone(count)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertTrue(problems[0].startswith("plan-view.json: period: missing key"), problems)
 
-    def test_newest_per_source_orders_by_time_not_by_position(self):
-        late = ("plan-view", "2031-03-05T11:30:00Z", 0, "late")
-        early = ("plan-view", "2031-03-05T11:00:00Z", 1, None)
-        self.assertEqual(newest_per_source([late, early])["plan-view"], (late, late))
+    def test_a_shape_problem_in_the_manifest_is_prefixed_with_reads_json(self):
+        manifest = fx.reads()
+        manifest["reads"][0]["exit"] = 4
+        problems, count = sample_problems(manifest, fx.files())
+        self.assertIsNone(count)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertTrue(problems[0].startswith("reads.json: reads[0].exit:"), problems)
 
-    def test_newest_per_source_leaves_out_a_read_with_a_bad_time(self):
-        good = ("plan-view", "2031-03-05T11:00:00Z", 0, "x")
-        bad = ("plan-view", "later", 0, "y")
-        self.assertEqual(newest_per_source([good, bad]), {"plan-view": (good, good)})
-        self.assertEqual(newest_per_source([bad]), {})
+    def test_shape_problems_come_manifest_first_then_each_kind_in_the_command_order(self):
+        manifest, files = fx.reads(), fx.files()
+        manifest["reads"][0]["exit"] = 4
+        del files["work-status-both.json"]["days"]
+        del files["work-status-spend.json"]["days"]
+        del files["plan-view.json"]["components"]
+        problems, count = sample_problems(manifest, files)
+        self.assertIsNone(count)
+        self.assertEqual([line.split(":")[0] for line in problems],
+                         ["reads.json", "work-status-both.json", "work-status-spend.json", "plan-view.json"])
 
-    def test_newest_per_source_of_nothing_is_nothing(self):
-        self.assertEqual(newest_per_source([]), {})
+    def test_without_shape_problems_the_lines_come_manifest_then_consistency_then_coverage(self):
+        manifest, files = fx.reads(), fx.files()
+        files["extra.json"] = fx.plan()
+        files["work-status-both.json"]["running"]["claude"] += 1
+        without_need(files_as_parsed(files), "release")
+        problems, count = sample_problems(manifest, files)
+        self.assertEqual(count, 4)
+        self.assertEqual(len(problems), 3, problems)
+        self.assertTrue(problems[0].startswith("extra.json: a sample file that no read"), problems)
+        self.assertTrue(problems[1].startswith("running: running.claude"), problems)
+        self.assertTrue(problems[2].startswith("coverage: case blocker-release"), problems)
+
+    def test_a_file_that_is_not_json_is_a_manifest_problem_not_a_shape_problem(self):
+        manifest, files = fx.reads(), fx.files()
+        files["notes.txt"] = ()
+        problems, count = sample_problems(manifest, files)
+        self.assertEqual(count, 4)
+        self.assertEqual(problems, ["notes.txt: unexpected file in the sample folder (only JSON files and README.md)"])
+
+    def test_a_kind_file_missing_from_the_files_is_a_shape_problem(self):
+        files = fx.files()
+        del files["plan-view.json"]
+        problems, count = sample_problems(fx.reads(), files)
+        self.assertIsNone(count)
+        self.assertTrue(all(line.startswith("plan-view.json: ") for line in problems), problems)
+        self.assertTrue(problems)
+
+    def test_the_real_sample_has_no_problem(self):
+        parsed = real_parsed()
+        files = {"README.md": ()}
+        for kind in ("work-status-both", "work-status-spend", "plan-view"):
+            files[kind + ".json"] = parsed[kind]
+        self.assertEqual(sample_problems(parsed["reads"], files), ([], 5))
+
+
+def files_as_parsed(files):
+    """The kind files of a `files` dict as `{kind: value}`, the same objects, for the `without_need` helper."""
+    return {kind: files[kind + ".json"] for kind in ("work-status-both", "work-status-spend", "plan-view")}
 
 
 if __name__ == "__main__":

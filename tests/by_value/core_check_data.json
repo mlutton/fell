@@ -2,6 +2,7 @@
   "root": "../..",
   "core_folder": "fell/core",
   "core_modules": [
+    "access.py",
     "environment.py",
     "picture.py",
     "sample_check.py",

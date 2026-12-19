@@ -19,11 +19,19 @@
 # the same file and runs one job per version. A listed version's interpreter is pythonX.Y on PATH,
 # else what `uv python find` finds installed (nothing is downloaded). Every one is looked for
 # before the first stage; one that is missing ends the check with exit 2, never a skip.
-# FELL_CHECK_ONE_PYTHON=1 (the hosted job, one per version) runs only $PYTHON, whose version
-# must then be in the file, and a line says the other versions were not run.
 #
-# Needs every listed Python (PYTHON overrides python3 for the first pass), sh and coreutils; uv
-# only to find an interpreter that is not on PATH; no network.
+# Fell has one dependency, Flask, pinned with hashes in checks/requirements.txt. Without
+# FELL_CHECK_ONE_PYTHON the check needs uv: it makes one virtual environment for $PYTHON (the
+# first pass) and one for each other listed version, in a temporary folder that is removed on exit,
+# and installs the file into each with `uv pip install --require-hashes`, before the first stage. An
+# install's own output goes to a file in that folder, never to this output. A first run on a
+# machine needs the network once; a later run on a machine with uv's cache does not.
+# FELL_CHECK_ONE_PYTHON=1 (the hosted job, one per version, which installs the same file with
+# pip first) makes no environment and needs no uv: it runs only $PYTHON, which must import flask,
+# and whose version must be in the file; a line says the other versions were not run.
+#
+# Needs every listed Python (PYTHON overrides python3 for the first pass), sh and coreutils, and
+# uv (except with FELL_CHECK_ONE_PYTHON=1).
 #
 # A test stage that ran no tests (no "Ran N tests" line, or N of 0) fails. Python's unittest
 # exits 5 after running nothing; this line does not rest on that.
@@ -33,9 +41,9 @@
 # Exit codes:
 #   0  every stage passed
 #   1  a stage failed (the last line names it)
-#   2  the check could not run (a limit cannot be set, Python is under 3.12, no timeout, no
-#      version list, a listed Python is missing, or in one-version mode $PYTHON is not listed); one
-#      line says why
+#   2  the check could not run (a limit cannot be set, Python is under 3.12, no timeout, no uv, no
+#      version list, a listed Python is missing, Flask could not be installed, or in one-version
+#      mode $PYTHON is not listed or has no Flask); one line says why
 #   3  an argument was given
 
 BUDGET_SECONDS=300
@@ -60,6 +68,12 @@ command -v timeout >/dev/null 2>&1 || { echo "check: could not run: timeout is n
     echo "check: could not run: the file-size or address-space limit cannot be set, because this shell's own limit is lower; raise it or start a shell without it"
     exit 2
 }
+if [ "${FELL_CHECK_ONE_PYTHON:-}" != 1 ]; then
+    command -v uv >/dev/null 2>&1 || {
+        echo "check: could not run: uv is not installed; the check needs it to install Flask from checks/requirements.txt"
+        exit 2
+    }
+fi
 
 # Succeeds, printing X.Y, when $1 runs as a Python.
 minor_of() {
@@ -94,8 +108,51 @@ else
     done
 fi
 
-output=$(mktemp) || { echo "check: could not run: cannot make a temporary file"; exit 2; }
-trap 'rm -f "$output"' EXIT
+# One "X.Y=path" a line; split on newlines only, so a path with a space stays whole.
+IFS='
+'
+set -f
+host_python=$PYTHON
+workdir=$(mktemp -d) || { echo "check: could not run: cannot make a temporary folder"; exit 2; }
+# The folder holds the environments and the stages' output. The shell script removes it with
+# Python, so that no recursive removal is spelled out here; a failed removal is ignored.
+trap '"$host_python" -c "import shutil, sys; shutil.rmtree(sys.argv[1], ignore_errors=True)" "$workdir"' EXIT
+output="$workdir/stage-output"
+
+# Prints the python of a new environment with Flask installed from checks/requirements.txt, made
+# from interpreter $1 (version $2), else fails; what uv prints goes to a file in $workdir.
+make_environment() {
+    folder="$workdir/environment-$2"
+    {
+        timeout "$BUDGET_SECONDS" uv venv --quiet --no-python-downloads --python "$1" "$folder" &&
+            timeout "$BUDGET_SECONDS" uv pip install --quiet --python "$folder/bin/python" --require-hashes -r "$root/checks/requirements.txt"
+    } >"$workdir/install-$2.log" 2>&1 || return 1
+    echo "$folder/bin/python"
+}
+# Ends the check with exit 2 and one line when Flask cannot be installed for version $1.
+could_not_install() {
+    echo "check: could not run: Flask could not be installed for Python $1 (it needs the network once, or uv's cache, and the hashes in checks/requirements.txt to match); see checks/requirements.txt"
+    exit 2
+}
+
+if [ "${FELL_CHECK_ONE_PYTHON:-}" = 1 ]; then
+    "$PYTHON" -c 'import flask' >/dev/null 2>&1 || {
+        echo "check: could not run: Flask is not installed for $PYTHON; run: $PYTHON -m pip install --require-hashes -r checks/requirements.txt"
+        exit 2
+    }
+else
+    # Every environment is made before the first stage, so a failed install is never a partial run.
+    first=$(make_environment "$PYTHON" "$mine") || could_not_install "$mine"
+    made=
+    for other in $others; do
+        version=${other%%=*}
+        interpreter=$(make_environment "${other#*=}" "$version") || could_not_install "$version"
+        made="$made$version=$interpreter
+"
+    done
+    PYTHON=$first
+    others=$made
+fi
 
 stage() {
     name=$1
@@ -125,10 +182,6 @@ stage() {
 stage imports discover -s tests/by_value -p test_every_import_resolves.py
 stage core discover -s tests/by_value -p test_the_core_has_no_effects.py
 stage tests discover -s tests/by_value
-# One "X.Y=path" a line; split on newlines only, so a path with a space stays whole.
-IFS='
-'
-set -f
 for other in $others; do
     PYTHON=${other#*=}
     stage "tests on ${other%%=*}" discover -s tests/by_value

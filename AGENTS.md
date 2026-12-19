@@ -10,7 +10,7 @@ Fell's own rule: no real ticket title, session name, private-tracker ticket numb
 - The rules are in `CODING_STANDARDS_SHARED.md`, then `CODING_STANDARDS.md`. The core is `fell/core`; effects go in `fell/shell`.
 - The check command is `./checks/all.sh`. It takes no arguments. Exit 0: it passed, and a commit may follow. Exit 1: a stage failed; fix the code and run it again. Exit 2: it could not run (a listed Python is missing, for example); stop and report.
 - A test run by hand, outside `./checks/all.sh`, starts under `ulimit -f 200000; ulimit -v 4000000`.
-- New tests go in `tests/by_value/` as `test_*.py`, or the check never runs them. The code uses the standard library only until a ticket adds a dependency.
+- New tests go in `tests/by_value/` as `test_*.py`, or the check never runs them. Flask is the one dependency, pinned with hashes in `checks/requirements.txt`; another needs a ticket.
 - These change only when the ticket says so: `tests/by_value/core_check_data.json`, every test file already in `tests/by_value/` when the ticket starts, `checks/`, `.githooks/`, `.github/`, the standards files and this file. A guard is never loosened to get a green check.
 - The commit hooks are switched on once per clone by its owner (`README.md`, "Commit hooks"). Before your first commit run `git config core.hooksPath`; when it does not print `.githooks`, stop and report. A refused commit means fix the text.
 - Merging and repository settings are the owner's.

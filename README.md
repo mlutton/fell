@@ -10,17 +10,27 @@ Early. Nothing is stable.
 
 ## Checking a change
 
-Python 3.12 or later, standard library only. The supported versions, 3.12, 3.13 and 3.14, are listed in `checks/python-versions`.
+Python 3.12 or later. Flask is the one dependency, pinned with hashes in `checks/requirements.txt`. The supported versions, 3.12, 3.13 and 3.14, are listed in `checks/python-versions`.
 
 ```
 ./checks/all.sh
 ```
 
-The stages, in order: `imports` (every module imports, and every import written inside a function resolves), `core` (the shared core check), `tests` (the whole suite, `python3 -m unittest discover -s tests/by_value`), then `tests on X.Y` for each other listed version. Every listed version must be installed: `pythonX.Y` on `PATH`, or one that `uv python find` finds (`uv python install X.Y`). Exit 0 means it passed, 1 that a stage failed, 2 that it could not run, 3 that an argument was given. The hosted job (`.github/workflows/check.yml`) runs the same file for every pull request, one job per listed version.
+The stages, in order: `imports` (every module imports, and every import written inside a function resolves), `core` (the shared core check), `tests` (the whole suite, `python3 -m unittest discover -s tests/by_value`), then `tests on X.Y` for each other listed version. Every listed version must be installed: `pythonX.Y` on `PATH`, or one that `uv python find` finds (`uv python install X.Y`). The check needs `uv`: it makes one virtual environment for each listed version in a temporary folder, installs `checks/requirements.txt` into it with `uv pip install --require-hashes`, and removes it on exit, so a first run on a machine needs the network once and a later run on a machine with `uv`'s cache does not. The hosted job installs the same file with hashes first and sets `FELL_CHECK_ONE_PYTHON=1`, which makes no environment and needs no `uv` (the check then needs `import flask` to work for `$PYTHON`). Exit 0 means it passed, 1 that a stage failed, 2 that it could not run, 3 that an argument was given. The hosted job (`.github/workflows/check.yml`) runs the same file for every pull request, one job per listed version.
 
 Each stage runs under a file-size limit of 200,000 blocks, an address-space limit of 4,000,000 KB and a 300-second timeout, so a runaway test is stopped instead of using up the machine's memory.
 
-The tests alone: `python3 -m unittest discover -s tests/by_value`.
+The tests alone: `python3 -m unittest discover -s tests/by_value`, in a virtual environment made as the check makes it (`uv venv`, then `uv pip install --require-hashes -r checks/requirements.txt` into it), because the tests import Flask.
+
+## Running the pages
+
+Now and Work, read-only, for this machine only. In a virtual environment that holds the requirements (see above):
+
+```
+FELL_SOURCE=sample python3 -m fell.shell.app serve
+```
+
+then open `http://localhost:8420/now`. `FELL_SOURCE` is `sample` (the folder `sample/`, read once, with its own clock) or `home` (which also needs `FELL_HOME_CHECKOUT`, the folder of a Home checkout, whose `scripts/work-status` and `scripts/plan-view` are run every 3 minutes). `FELL_PORT` is 8420 unless set, from 1024 to 65535. The server listens on `127.0.0.1` only and answers 403 to a request whose `Host` header is not that address on that port. `python3 -m fell.shell.app page now` (or `page work`) prints one page and exits.
 
 ## Commit hooks
 

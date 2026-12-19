@@ -54,4 +54,4 @@ A dashed box or a word in brackets stands where each belongs.
 - Nothing in the data says when a read is stale. The mock-ups use 9 minutes, three missed reads if a read is made every 3 minutes.
 - A read can be good but partial: one repository is not read, and the read line says so. The mock-ups still say "Nothing needs you" then, though an item in that repository would be missed.
 - In the sample, pull request 5041 waits to be merged from 09:10 but was opened at 10:10.
-- The pages load the Manrope typeface from Google Fonts. A build should serve the font file itself, so that the page asks nothing of another site.
+- The mock-ups load the Manrope typeface from Google Fonts. The app does not: it serves the font file itself from `fonts/` (stored as base64 text, `manrope.woff2.b64`, with its `OFL.txt` licence), so that a page asks nothing of another site.

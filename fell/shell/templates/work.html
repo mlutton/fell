@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% block title %}Work{% endblock %}
+{% block read %}
+<div class="read {{ {'fresh': 'ok', 'failed': 'failed'}.get(view.read_state, 'stale') }}" role="status">{{ m.feed_line("Work", view.read_state, view.read_at, view.attempt_at, view.read_age, view.problem, view.not_read) }}{{ m.feed_line("Plan", view.plan_state, view.plan_read_at, view.plan_attempt_at, view.plan_read_age, view.plan_problem, []) }}</div>
+{% endblock %}
+{% block main %}
+{% if view.mode == "unread" %}
+<div class="clear"><h1>No read to show yet</h1><p class="sub">This does not mean that nothing is running. The next read runs within 3 minutes.</p></div>
+{% else %}
+<div class="head">
+{% if view.tense == "present" %}
+<h1>{% if view.sessions == 0 %}No sessions are running{% else %}{{ view.sessions }} {{ "session is" if view.sessions == 1 else "sessions are" }} running{% endif %}</h1>
+{% else %}
+<h1>{% if view.sessions == 0 %}No sessions were{% else %}{{ view.sessions }} {{ "session was" if view.sessions == 1 else "sessions were" }}{% endif %} running at {{ view.read_at[11:16] }}</h1>
+{% endif %}
+<p class="sub">{% if view.sessions %}{{ view.running.claude }} claude, {{ view.running.codex }} codex, {{ view.running.unknown }} unknown. {% endif %}{% if view.lanes %}{{ view.tickets_open }} {{ "ticket" if view.tickets_open == 1 else "tickets" }} open in {{ view.lanes|length }} {{ "lane" if view.lanes|length == 1 else "lanes" }}.{% endif %}{% if view.tense == "past" %} Sessions may have started or ended since.{% endif %}</p>
+</div>
+{% endif %}
+<div class="work">
+{% for lane in view.lanes %}{{ m.lane(lane.title, lane.status, lane.done, lane.counted, lane.rows) }}{% endfor %}
+{% if view.loose %}{{ m.lane("Not in a lane", none, none, none, view.loose) }}{% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>{% block title %}{% endblock %}</title>
+<style>@font-face{font-family:Manrope;src:url(/assets/manrope.woff2) format("woff2");font-weight:200 800;font-display:swap}body{margin:0}</style>
+<link rel="stylesheet" href="/assets/fell.css">
+</head>
+<body>
+<div class="fell" data-theme="light">
+<header class="top"><a class="brand" href="/now"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10v9M8 10v9M12.500 10v9M17 10v9" stroke-width="1.300"/><path d="M1 2h18M1 5.500h18M1 9h18" stroke-width="2.200"/></svg>Fell</a><nav class="nav" aria-label="Areas"><a href="/now"{% if page == "now" %} aria-current="page"{% endif %}>Now{% if nav_count %}<span class="count" aria-label="{{ nav_count }} waiting">{{ nav_count }}</span>{% endif %}</a><a href="/work"{% if page == "work" %} aria-current="page"{% endif %}>Work</a></nav></header>
+{% block read %}{% endblock %}
+<main class="page">
+{% block main %}{% endblock %}
+<div class="foot"><p class="small say">{{ checkout }}</p></div>
+</main>
+</div>
+</body>
+</html>

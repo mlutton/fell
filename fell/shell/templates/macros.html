@@ -1,0 +1,41 @@
+{#- The read line of one feed. `label` is `Work` or `Plan`; `state`, `read_at`, `attempt_at`, `read_age`,
+    `problem` and `not_read` are the view's. A failed read of the first feed is the band; a failed
+    read of the second is a plain line (the page's class names which). -#}
+{% macro feed_line(label, state, read_at, attempt_at, read_age, problem, not_read) -%}
+{%- set part -%}
+{%- if not_read %} In part: {{ not_read|join(", ") }} {{ "was" if not_read|length == 1 else "were" }} not read.{% endif -%}
+{%- endset -%}
+{%- if state == "fresh" -%}
+<span>{{ label }} <b>read at {{ read_at[11:16] }}, {{ read_age }} ago.</b>{{ part }}</span>
+{%- elif state == "stale" -%}
+<span><b>{{ label }} last read at {{ read_at[11:16] }}, {{ read_age }} ago.</b> Nothing has been read since.{{ part }}</span>
+{%- elif state == "failed" and read_at -%}
+<span><b class="bad">{{ label }}: the read at {{ attempt_at[11:16] }} failed.</b> Showing the read from {{ read_at[11:16] }}, {{ read_age }} ago.{{ part }}</span>
+{%- elif state == "failed" -%}
+<span><b class="bad">{{ label }}: the read at {{ attempt_at[11:16] }} failed{% if problem %} ({{ problem }}){% endif %}.</b> There is no earlier read to show.</span>
+{%- else -%}
+<span><b>{{ label }}: not read yet.</b></span>
+{%- endif -%}
+{%- endmacro %}
+
+{#- One lane: a head with its counts, then a table of its rows. `status` and `done` are None for the
+    group of tickets that are in no lane. -#}
+{% macro lane(title, status, done, counted, rows) -%}
+<section class="lane">
+<div class="lanehead"><h2>{{ title }}</h2>
+{%- if status %}<span class="small say">{{ status }}</span>{% endif %}
+{%- if counted %}<span class="small"><span class="cloth" role="img" aria-label="{{ done }} of {{ counted }} done">{% for n in range(counted if counted < 40 else 40) %}<i{% if n < done %} class="on"{% endif %}></i>{% endfor %}</span> {{ done }} of {{ counted }} done</span>{% endif %}</div>
+<table class="t">
+<thead><tr><th scope="col" style="width: 30%">Ticket</th><th scope="col" style="width: 21%">Plan state</th><th scope="col" style="width: 18%">Waits on you</th><th scope="col" style="width: 15%">Session</th><th scope="col" style="width: 16%">Pull requests</th></tr></thead>
+<tbody>
+{%- for row in rows %}
+<tr><th scope="row">{% if row.title is not none %}{{ row.title }}<span class="num">{{ row.ticket }}</span>{% else %}{{ row.ticket }}<span class="num">not in the plan</span>{% endif %}</th>
+<td>{% if row.state_text is not none %}<div class="state"><i class="mark {{ row.plan_mark }}"></i><span><b>{{ row.state_text }}</b></span></div>{% endif %}</td>
+<td>{% for wait in row.waits %}<div class="state"><i class="mark you"></i><span><b>{{ wait.kind }}</b>{% if wait.wait_text is not none %}<span>{{ wait.wait_text }}</span>{% endif %}</span></div>{% endfor %}</td>
+<td>{% if row.session %}<span class="say">{{ row.session.role }}, {{ row.session.state }}</span><span class="small">{{ row.session.model }}<br>{{ row.session.age_text }}</span>{% endif %}</td>
+<td>{% for pr in row.prs %}{% set href = pr.url|safe_link %}<span class="pull">{% if href %}<a href="{{ href }}">PR {{ pr.number }} ↗</a>{% else %}PR {{ pr.number }}{% endif %} {{ pr.state }}</span>{% endfor %}</td></tr>
+{%- endfor %}
+</tbody>
+</table>
+</section>
+{%- endmacro %}

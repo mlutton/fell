@@ -504,5 +504,109 @@ class WorkView(unittest.TestCase):
         ])
 
 
+def need(section, number, since):
+    return {"section": section, "number": number, "title": "A need", "labels": [], "lines": [], "since": since}
+
+
+def pull(number, repository="sample-org/sample-home"):
+    return {
+        "number": number, "state": "open", "draft": False, "opened": None, "ended": None,
+        "url": "https://example.com/p", "repository": repository,
+    }
+
+
+def launch(ticket, prs=(), state="running", start="2031-03-05T09:00:00Z"):
+    return {
+        "ticket": ticket, "closed": False, "role": "builder", "model": "sample-model", "state": state,
+        "start": start, "end": None if state == "running" else "2031-03-05T10:00:00Z", "minutes": 1,
+        "to_pr_minutes": None, "in_pr_minutes": None, "prs": list(prs),
+    }
+
+
+class MoreCasesOfTheOrderAndTheWords(unittest.TestCase):
+    """Cases added after breaking the code by hand: each rule below was broken in a scratch copy and the
+    tests above stayed green until these were added."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.both = json.loads((SAMPLE / "work-status-both.json").read_text())
+        cls.plan = json.loads((SAMPLE / "plan-view.json").read_text())
+
+    def setUp(self):
+        self.both = copy.deepcopy(self.both)
+        self.plan = copy.deepcopy(self.plan)
+
+    def now_items(self, needs, launches=()):
+        self.both["needs"] = needs
+        self.both["launches"] = list(launches)
+        return now_view(hand_row(self.both), NOW)["items"]
+
+    def test_the_earlier_since_comes_first_whatever_the_number(self):
+        items = self.now_items([need("release", 3, "2031-03-05T10:00:00Z"), need("release", 7, "2031-03-05T08:00:00Z")])
+        self.assertEqual([item["number"] for item in items], [7, 3])
+
+    def test_items_without_a_time_come_last_by_number(self):
+        items = self.now_items([
+            need("release", 2, None), need("release", 8, "2031-03-05T10:00:00Z"), need("release", 1, None),
+        ])
+        self.assertEqual([item["number"] for item in items], [8, 1, 2])
+
+    def test_the_percent_of_every_wait_zero_and_of_an_item_with_no_time(self):
+        items = self.now_items([need("release", 1, "2031-03-05T12:00:00Z"), need("release", 2, None)])
+        self.assertEqual([item["wait_percent"] for item in items], [0, None])
+
+    def test_the_longest_wait_is_taken_among_items_with_a_time_and_rounds_half_up(self):
+        # waits of 8 and 1 seconds: 1 of 8 is 12.5 percent, which rounds to 13
+        items = self.now_items([
+            need("release", 1, "2031-03-05T11:59:52Z"), need("release", 2, "2031-03-05T11:59:59Z"), need("release", 3, None),
+        ])
+        self.assertEqual([item["wait_percent"] for item in items], [100, 13, None])
+
+    def test_a_stale_empty_read_is_not_all_clear(self):
+        self.both["needs"] = []
+        self.both["not_read"] = []
+        read = (FEED, "2031-03-05T11:00:00Z", 0, self.both)
+        view = now_view(current_picture([read], NOW, (FEED,))[FEED], NOW)
+        self.assertEqual((view["mode"], view["read_state"], view["tense"], view["all_clear"]), ("empty", "stale", "past", False))
+
+    def test_a_failed_read_with_no_good_one_is_unread_and_past(self):
+        read = (FEED, "2031-03-05T11:59:00Z", 2, None)
+        view = now_view(current_picture([read], NOW, (FEED,))[FEED], NOW)
+        self.assertEqual((view["mode"], view["tense"], view["problem"], view["read_at"]), ("unread", "past", "exit 2", None))
+        self.assertEqual(view["attempt_at"], "2031-03-05T11:59:00Z")
+
+    def test_a_failed_read_names_the_attempt_later_than_the_good_read(self):
+        reads = [(FEED, "2031-03-05T11:30:00Z", 0, self.both), (FEED, "2031-03-05T11:59:00Z", 1, None)]
+        view = now_view(current_picture(reads, NOW, (FEED,))[FEED], NOW)
+        self.assertEqual((view["read_at"], view["attempt_at"], view["tense"]), ("2031-03-05T11:30:00Z", "2031-03-05T11:59:00Z", "past"))
+
+    def test_a_pull_request_not_checked_is_a_pull_request_section(self):
+        items = self.now_items([need("pull request, not checked", 77, None)], [launch(5, prs=[pull(77)])])
+        self.assertEqual((items[0]["number_label"], items[0]["ticket_number"]), ("PR 77", 5))
+
+    def test_the_same_pull_request_number_in_two_repositories_is_two_pull_requests(self):
+        launches = [launch(5, prs=[pull(10)]), launch(5, state="ended", prs=[pull(10, "sample-org/other"), pull(10)])]
+        items = self.now_items([need("release", 5, None)], launches)
+        self.assertEqual([p["repository"] for p in items[0]["prs"]], ["sample-org/sample-home", "sample-org/other"])
+
+    def test_an_upper_case_commit_is_not_read(self):
+        self.assertEqual(checkout_line("ABCDEF1", 0), "Home checkout not read")
+        self.assertEqual(checkout_line("abcdef1", 0), "Home checkout at abcdef1, level with origin/main as last fetched")
+
+    def test_the_waits_of_a_row_follow_the_order_of_the_items_not_of_the_kinds(self):
+        self.plan["period"]["goals"] = [plan_goal("Only", [plan_ticket(5)])]
+        self.both["needs"] = [need("answer a question", 5, "2031-03-05T10:00:00Z"), need("release", 5, "2031-03-05T09:00:00Z")]
+        self.both["launches"] = []
+        view = work_view(hand_row(self.both), hand_row(self.plan, feed=PLAN), NOW)
+        self.assertEqual(view["lanes"][0]["rows"][0]["waits"], [
+            {"kind": "release", "wait_text": "3 h"}, {"kind": "answer a question", "wait_text": "2 h"},
+        ])
+
+    def test_a_session_that_starts_after_now_is_under_one_minute_old_in_a_loose_row(self):
+        self.both["launches"] = [launch(6, start="2031-03-05T12:30:00Z")]
+        view = work_view(hand_row(self.both), current_picture([], NOW, (PLAN,))[PLAN], NOW)
+        self.assertEqual(view["loose"][0]["session"]["age_text"], "under 1 min")
+
+
 if __name__ == "__main__":
     unittest.main()

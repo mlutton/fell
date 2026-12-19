@@ -1,8 +1,11 @@
 """`checks/all.sh` on a copy of the repository in a temporary folder: a stage that runs no tests
 fails with its name (whatever unittest itself exits with), an argument is
 refused, each listed Python gets a pass and a missing one is never skipped. The copy holds only
-the package, the tests and the script, so it is small. The last class reads the real repository:
-the workflow, the version list and the stated minimum agree."""
+the package, the tests and the script, so it is small. Without the one-version flag the script makes
+an environment with `uv` and installs Flask into it; those tests put a `uv` stand-in on `PATH` that
+makes the environment from the interpreter it is given and records what it was asked, because a real
+`uv venv` on a shell-script stand-in builds from the real interpreter. The last classes read the real
+repository: the pinned requirements, the workflow, the version list and the stated minimum agree."""
 
 import os
 import re
@@ -15,6 +18,35 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 MINE = "%d.%d" % sys.version_info[:2]
+
+# A `uv` that works without the network. `venv` makes a folder whose bin/python runs the interpreter
+# it was given and marks STAND_IN_ENVIRONMENT; `pip install` records its arguments in $UV_STAND_IN_LOG and fails when
+# $UV_STAND_IN_FAIL is found in the file of the environment's python; `python find` finds nothing.
+UV_STAND_IN = r"""#!/bin/sh
+sub=$1
+shift
+if [ "$sub" = python ]; then exit 1; fi
+recorded="$sub $*"
+python=
+last=
+while [ "$#" -gt 0 ]; do
+    if [ "$1" = --python ]; then python=$2; fi
+    last=$1
+    shift
+done
+case "$sub" in
+venv)
+    mkdir -p "$last/bin"
+    printf '#!/bin/sh\nSTAND_IN_ENVIRONMENT=%s exec "%s" "$@"\n' "$last" "$python" > "$last/bin/python"
+    chmod +x "$last/bin/python"
+    ;;
+pip)
+    echo "$recorded" >> "$UV_STAND_IN_LOG"
+    if [ -n "$UV_STAND_IN_FAIL" ] && grep -q "$UV_STAND_IN_FAIL" "$python"; then exit 1; fi
+    ;;
+*) exit 1 ;;
+esac
+"""
 
 
 class CheckCommand(unittest.TestCase):
@@ -30,9 +62,23 @@ class CheckCommand(unittest.TestCase):
         (self.copy / "tests" / "by_value" / Path(__file__).name).unlink()
         # The running Python need not be one the repository lists.
         self.list_versions(MINE)
+        uv_folder = Path(self.tmp.name) / "uv bin"
+        uv_folder.mkdir()
+        (uv_folder / "uv").write_text(UV_STAND_IN)
+        (uv_folder / "uv").chmod(0o755)
+        self.uv_folder = str(uv_folder)
+        self.uv_log = Path(self.tmp.name) / "uv-calls.txt"
+        self.scratch = Path(self.tmp.name) / "scratch"
+        self.scratch.mkdir()
 
-    def run_check(self, *args, one_python=True, path=None):
-        env = {"PATH": path or os.environ["PATH"], "PYTHON": sys.executable}
+    def run_check(self, *args, one_python=True, path=None, python=None, extra=None):
+        """Run the copy's script. Without the one-version flag the `uv` stand-in is first on PATH
+        (`path=` is then the rest of it) and the run's temporary folder is `self.scratch`."""
+        path = path or os.environ["PATH"]
+        if not one_python:
+            path = self.uv_folder + os.pathsep + path
+        env = {"PATH": path, "PYTHON": python or sys.executable, "TMPDIR": str(self.scratch),
+               "UV_STAND_IN_LOG": str(self.uv_log), **(extra or {})}
         if one_python:
             env["FELL_CHECK_ONE_PYTHON"] = "1"
         return subprocess.run(
@@ -125,6 +171,143 @@ class CheckCommand(unittest.TestCase):
         self.assertIn("does not list", done.stdout)
 
 
+    def test_an_environment_is_made_and_flask_installed_with_hashes_for_each_listed_version(self):
+        self.small_suite("pass")
+        self.list_versions(MINE, "3.98")
+        done = self.run_check(one_python=False, path=self.stand_in("3.98"))
+        self.assertEqual(done.returncode, 0, done.stdout)
+        installs = self.uv_log.read_text().splitlines()
+        self.assertEqual(len(installs), 2, installs)
+        requirements = str(self.copy / "checks" / "requirements.txt")
+        for line in installs:
+            self.assertTrue(line.startswith("pip install "), line)
+            self.assertIn("--require-hashes", line)
+            self.assertIn(f"-r {requirements}", line)
+        self.assertEqual(sum(f"environment-{MINE}" in line for line in installs), 1)
+        self.assertEqual(sum("environment-3.98" in line for line in installs), 1)
+
+    def test_uv_missing_without_the_one_version_flag_stops_the_check_with_one_line(self):
+        tools = Path(self.tmp.name) / "tools"
+        tools.mkdir()
+        for name in ("sh", "dirname", "timeout", "mktemp", "sed", "tail", "tr", "cat", "rm"):
+            (tools / name).symlink_to(shutil.which(name))
+        done = subprocess.run(
+            [str(self.copy / "checks" / "all.sh")], cwd=self.copy, text=True, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, env={"PATH": str(tools), "PYTHON": sys.executable},
+        )
+        self.assertEqual(done.returncode, 2, done.stdout)
+        self.assertEqual(done.stdout.count("\n"), 1, done.stdout)
+        self.assertIn("check: could not run: uv is not installed", done.stdout)
+        self.assertNotIn("passed", done.stdout)
+
+    def test_a_failed_install_stops_the_check_before_any_stage_naming_the_version(self):
+        self.small_suite("pass")
+        self.list_versions(MINE, "3.98")
+        done = self.run_check(one_python=False, path=self.stand_in("3.98"), extra={"UV_STAND_IN_FAIL": "python3.98"})
+        self.assertEqual(done.returncode, 2, done.stdout)
+        self.assertEqual(done.stdout.count("\n"), 1, done.stdout)
+        self.assertTrue(
+            done.stdout.startswith("check: could not run: Flask could not be installed for Python 3.98 ("),
+            done.stdout,
+        )
+        self.assertIn("checks/requirements.txt", done.stdout)
+        self.assertNotIn("passed", done.stdout)
+
+    def test_a_failed_install_for_the_first_python_names_its_version(self):
+        self.small_suite("pass")
+        done = self.run_check(one_python=False, extra={"UV_STAND_IN_FAIL": "python"})
+        self.assertEqual(done.returncode, 2, done.stdout)
+        self.assertIn(f"Flask could not be installed for Python {MINE} (", done.stdout)
+
+    def test_what_uv_prints_does_not_reach_the_checks_output(self):
+        self.small_suite("pass")
+        noisy = Path(self.uv_folder) / "uv"
+        noisy.write_text(UV_STAND_IN.replace('sub=$1\n', 'echo "NOISE from uv"\necho "NOISE on stderr" >&2\nsub=$1\n', 1))
+        done = self.run_check(one_python=False)
+        self.assertEqual(done.returncode, 0, done.stdout)
+        self.assertNotIn("NOISE", done.stdout)
+
+    def test_the_check_leaves_nothing_behind_when_it_passes_or_stops(self):
+        self.small_suite("pass")
+        self.assertEqual(self.run_check(one_python=False).returncode, 0)
+        self.assertEqual(list(self.scratch.iterdir()), [])
+        done = self.run_check(one_python=False, extra={"UV_STAND_IN_FAIL": "python"})
+        self.assertEqual(done.returncode, 2, done.stdout)
+        self.assertEqual(list(self.scratch.iterdir()), [])
+        self.small_suite("self.fail('no')")
+        self.assertEqual(self.run_check(one_python=False).returncode, 1)
+        self.assertEqual(list(self.scratch.iterdir()), [])
+
+    def test_the_stages_run_in_the_environment_made_for_python(self):
+        self.small_suite("self.assertIn('environment-', os.environ.get('STAND_IN_ENVIRONMENT', ''))")
+        done = self.run_check(one_python=False)
+        self.assertEqual(done.returncode, 0, done.stdout)
+        self.small_suite("self.assertNotIn('STAND_IN_ENVIRONMENT', os.environ)")
+        done = self.run_check()
+        self.assertEqual(done.returncode, 0, done.stdout)
+
+    def test_a_python_without_flask_in_the_one_version_mode_stops_the_check_with_the_pip_line(self):
+        no_flask = Path(self.tmp.name) / "no flask python"
+        no_flask.write_text(
+            '#!/bin/sh\nif [ "$2" = "import flask" ]; then exit 1; fi\n'
+            f'exec "{sys.executable}" "$@"\n'
+        )
+        no_flask.chmod(0o755)
+        done = self.run_check(python=str(no_flask))
+        self.assertEqual(done.returncode, 2, done.stdout)
+        self.assertEqual(
+            done.stdout,
+            f"check: could not run: Flask is not installed for {no_flask}; run: {no_flask} -m pip install --require-hashes -r checks/requirements.txt\n",
+        )
+
+    def test_the_one_version_mode_makes_no_environment_and_runs_without_uv(self):
+        self.small_suite("pass")
+        done = self.run_check()
+        self.assertEqual(done.returncode, 0, done.stdout)
+        self.assertFalse(self.uv_log.exists())
+        self.assertIn("other listed versions: not run (FELL_CHECK_ONE_PYTHON=1)", done.stdout)
+
+    def test_a_stage_that_runs_no_tests_still_fails_by_name(self):
+        tests = self.copy / "tests" / "by_value"
+        (tests / "test_every_import_resolves.py").write_text("")
+        done = self.run_check()
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn("imports: failed", done.stdout)
+        self.assertIn("check: failed: imports", done.stdout)
+
+
+class TheRequirementsFileIsPinnedWithHashes(unittest.TestCase):
+    def setUp(self):
+        self.lines = (ROOT / "checks" / "requirements.txt").read_text().splitlines()
+
+    def test_every_requirement_is_an_exact_version_followed_by_hashes(self):
+        requirements = []
+        for number, line in enumerate(self.lines):
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            if stripped.startswith("--hash=sha256:"):
+                self.assertTrue(re.fullmatch(r"    --hash=sha256:[0-9a-f]{64}( \\)?", line), line)
+                continue
+            self.assertTrue(re.fullmatch(r"[a-z0-9][a-z0-9._-]*==[0-9][0-9a-z.]* \\", line), line)
+            requirements.append(line.split("==")[0])
+            self.assertTrue(self.lines[number + 1].startswith("    --hash=sha256:"), line)
+        self.assertIn("flask", requirements)
+        self.assertEqual(requirements, sorted(requirements))
+
+    def test_no_index_editable_or_address_line_is_in_it(self):
+        for line in self.lines:
+            body = line.strip()
+            if body.startswith("#"):
+                continue
+            for banned in ("--index-url", "--extra-index-url", "--find-links", "-e ", "git+", "http"):
+                self.assertNotIn(banned, body, line)
+
+    def test_the_project_names_flask_as_its_dependency(self):
+        project = (ROOT / "pyproject.toml").read_text()
+        self.assertIn('dependencies = ["flask>=3.1.3,<4"]', project)
+
+
 class OnePlaceNamesTheVersions(unittest.TestCase):
     def setUp(self):
         self.versions = (ROOT / "checks" / "python-versions").read_text().split()
@@ -136,6 +319,14 @@ class OnePlaceNamesTheVersions(unittest.TestCase):
         named = re.findall(r"python-version:\s*(.+)", workflow)
         self.assertEqual(named, ["${{ matrix.python }}"])
         self.assertEqual(re.findall(r"\b3\.\d+", workflow), [])
+
+    def test_the_workflow_installs_the_pinned_requirements_before_it_runs_the_check(self):
+        workflow = (ROOT / ".github" / "workflows" / "check.yml").read_text()
+        installs = [m.start() for m in re.finditer(r"python -m pip install --require-hashes -r checks/requirements\.txt", workflow)]
+        runs = [m.start() for m in re.finditer(r"run: \./checks/all\.sh", workflow)]
+        self.assertEqual(len(installs), 1)
+        self.assertEqual(len(runs), 1)
+        self.assertLess(installs[0], runs[0])
 
     def test_the_stated_minimum_and_the_readme_agree_with_the_file(self):
         floor = self.versions[0]

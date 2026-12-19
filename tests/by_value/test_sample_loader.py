@@ -3,6 +3,9 @@
 The loader is `load_folder` in `fell/shell/sample.py`; `read_all` uses the same one (see
 `test_sample_source.py`). Here the real command runs, so the exit code and the line on standard
 error are the ones a caller sees.
+
+The first two tests are new behaviour (a kind file that is a link or a folder); the others, whose names
+begin `test_still_`, pin behaviour that was already there.
 """
 
 import shutil
@@ -37,7 +40,7 @@ class Loader(Folder):
         (self.folder / "plan-view.json").mkdir()
         self.assertEqual(self.refused(), "fell: sample could not be read: plan-view.json: not a regular file\n")
 
-    def test_a_kind_file_over_the_limit_exits_2_and_names_it(self):
+    def test_still_a_kind_file_over_the_limit_exits_2_and_names_it(self):
         for name in KIND_FILES:
             with self.subTest(name=name):
                 path = self.folder / name
@@ -46,7 +49,7 @@ class Loader(Folder):
                 self.assertEqual(self.refused(), f"fell: sample could not be read: {name}: is over {shell.MAX_FILE_BYTES} bytes\n")
                 path.write_text(kept, encoding="utf-8")
 
-    def test_a_missing_kind_file_exits_2_and_names_it(self):
+    def test_still_a_missing_kind_file_exits_2_and_names_it(self):
         for name in KIND_FILES:
             with self.subTest(name=name):
                 path = self.folder / name
@@ -55,7 +58,7 @@ class Loader(Folder):
                 self.assertEqual(self.refused(), f"fell: sample could not be read: {name}: missing from {self.folder}\n")
                 path.write_text(kept, encoding="utf-8")
 
-    def test_a_link_that_is_not_a_kind_file_is_reported_by_the_core_with_exit_1(self):
+    def test_still_a_link_that_is_not_a_kind_file_is_reported_by_the_core_with_exit_1(self):
         target = Path(self.scratch.name) / "outside.json"
         shutil.copy(self.folder / "plan-view.json", target)
         (self.folder / "extra.json").symlink_to(target)
@@ -63,7 +66,7 @@ class Loader(Folder):
         self.assertEqual((code, err), (1, ""))
         self.assertIn("extra.json/: unexpected file in the sample folder (only JSON files and README.md)", out)
 
-    def test_the_good_sample_still_prints_its_one_line(self):
+    def test_still_the_good_sample_prints_its_one_line(self):
         self.assertEqual(run(["check", str(self.folder)]), (0, "sample ok: 5 reads, 0 problems\n", ""))
 
 

@@ -96,3 +96,21 @@ def current_picture(reads, now, feeds):
     """{feed: row} with one entry for each name in `feeds`, in that order; a row is the dict `_row`
     builds. Reads of a feed not in `feeds` are ignored; `reads` is never changed."""
     return {feed: _row(reads, feed, now) for feed in feeds}
+
+
+def remember(kept, fresh, now):
+    """Reads to carry forward: from `kept + fresh`, for each name in `SAMPLE_KINDS` order, the
+    newest usable read of `current_picture`, and after it the newest attempt when it exists and is
+    a different tuple. At most two reads per feed, six in all; a feed with no read contributes
+    none, and a read of another feed name or with a bad time is dropped. Neither list is changed."""
+    picture = current_picture(kept + fresh, now, SAMPLE_KINDS)
+    remembered = []
+    for feed in SAMPLE_KINDS:
+        row = picture[feed]
+        good = row["good"]
+        if good is not None:
+            remembered.append(good)
+        attempt = row["attempt"]
+        if attempt is not None and attempt != good:
+            remembered.append(attempt)
+    return remembered

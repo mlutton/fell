@@ -5,6 +5,7 @@
     "environment.py",
     "picture.py",
     "sample_check.py",
+    "screens.py",
     "shapes.py",
     "source.py"
   ],

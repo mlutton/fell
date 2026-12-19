@@ -88,5 +88,32 @@ class CheckoutState(unittest.TestCase):
             self.assertEqual(checkout_state(str(elsewhere)), (None, None))
 
 
+class WhatTheCommandsPrint(unittest.TestCase):
+    def state_when(self, *results):
+        with mock.patch("fell.shell.checkout.run_command", side_effect=list(results)):
+            return checkout_state("a-folder")
+
+    def test_text_that_is_not_a_count_gives_no_count(self):
+        for text in ("two\n", "-1\n", "2.0\n", "\u0662\n", "", "\n", "1 2\n"):
+            with self.subTest(text=text):
+                self.assertEqual(self.state_when((0, "abc1234\n"), (0, text)), ("abc1234", None))
+
+    def test_a_failed_command_or_no_text_gives_nothing_for_that_part(self):
+        self.assertEqual(self.state_when((128, ""), (0, "3\n")), (None, 3))
+        self.assertEqual(self.state_when((0, None), (1, "3\n")), (None, None))
+        self.assertEqual(self.state_when((0, "\n"), (0, "3\n")), (None, 3))
+
+    def test_each_command_is_given_the_folder_and_an_environment(self):
+        with mock.patch("fell.shell.checkout.run_command", return_value=(0, "1\n")) as run:
+            checkout_state("a-folder")
+        self.assertEqual(
+            [call.args[0] for call in run.call_args_list],
+            [("git", "-C", "a-folder", "rev-parse", "--short", "HEAD"), ("git", "-C", "a-folder", "rev-list", "--count", "HEAD..origin/main")],
+        )
+        for call in run.call_args_list:
+            self.assertNotIn("GIT_DIR", call.kwargs["env"])
+            self.assertEqual(call.kwargs["env"]["GIT_CONFIG_GLOBAL"], os.devnull)
+
+
 if __name__ == "__main__":
     unittest.main()

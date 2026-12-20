@@ -14,13 +14,13 @@
 #            (the file lists one version today, so there is none)
 # Each prints "<stage>: passed" or "<stage>: failed" (a failed stage's own output goes to
 # standard error), then a last line "check: passed" or "check: failed: <stage>". After a tests
-# stage, passed or failed, it prints the runner's "time: <path> <seconds> s" lines (CPU seconds a file
+# stage that finishes, passed or failed, it prints the runner's "time: <path> <seconds> s" lines (CPU seconds a file
 # took; a file over its limit fails the stage with a "slow:" line).
 # Each runs in a subshell under `ulimit -f 200000` and `ulimit -v 4000000`, and under `timeout`.
 #
 # checks/python-versions names the supported versions, one X.Y a line (3.14 only); the hosted workflow
 # reads the same file and runs one job per version. The first pass runs on the interpreter $PYTHON
-# names (python3 when unset), resolved once to its full path. A listed version's interpreter is pythonX.Y on PATH,
+# names (python3 when unset), resolved once with `command -v`. A listed version's interpreter is pythonX.Y on PATH,
 # else what `uv python find` finds installed (nothing is downloaded). Every one is looked for
 # before the first stage; one that is missing ends the check with exit 2, never a skip.
 #

@@ -177,6 +177,14 @@ class CpuUsed(unittest.TestCase):
         self.assertEqual(runner.cpu_used(5.0, 5.0, 2.0, 2.0), 0.0)
 
 
+class TheLimits(unittest.TestCase):
+    """The runner's limits are 3.0 CPU seconds by value and 30.0 with effects. A test pins them so that a
+    loosened limit cannot pass unseen. Red on the base: `LIMITS` does not exist there."""
+
+    def test_the_limits_are_three_and_thirty_cpu_seconds(self):
+        self.assertEqual(runner.LIMITS, {"tests/by_value": 3.0, "tests/with_effects": 30.0})
+
+
 class SlowFiles(unittest.TestCase):
     """`slow_files`: the lines for a file over its folder's limit, in a folder with no limit, or with no
     timing. Red on the base: `slow_files` does not exist there."""

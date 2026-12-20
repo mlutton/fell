@@ -322,8 +322,29 @@ class CheckCommand(unittest.TestCase):
         self.add("with_effects", "test_child_busy.py", source)
         done = self.run_check()
         self.assertEqual(done.returncode, 0, done.stdout)
-        line = next(l for l in done.stdout.splitlines() if l.startswith("time: tests/with_effects/test_child_busy.py "))
+        line = next((l for l in done.stdout.splitlines() if l.startswith("time: tests/with_effects/test_child_busy.py ")), None)
+        self.assertIsNotNone(line, done.stdout)
         self.assertGreaterEqual(float(line.split()[2]), 3.0, line)
+
+    def test_the_teardown_time_of_the_last_file_of_a_folder_counts_against_that_file(self):
+        """Red on a runner that charges only a file's own run: the last module's teardown runs after it.
+        The copy's by-value limit is lowered to 0.3 s, so the teardown need not burn 3 s."""
+        self.small_suite("pass")
+        runner = self.copy / "checks" / "run_tests.py"
+        text = runner.read_text()
+        self.assertIn('"tests/by_value": 3.0', text)
+        runner.write_text(text.replace('"tests/by_value": 3.0', '"tests/by_value": 0.3'))
+        wait = self.BUSY_WAIT.replace("3.2", "0.6").replace("\n", "\n    ")
+        source = (
+            f"import unittest\n\n\ndef tearDownModule():\n    {wait}\n\n"
+            "class T(unittest.TestCase):\n    def test_it(self):\n        pass\n"
+        )
+        self.add("by_value", "test_zz_last.py", source)
+        done = self.run_check()
+        self.assertEqual(done.returncode, 1, done.stdout)
+        slow = [line for line in done.stdout.splitlines() if line.startswith("slow: ")]
+        self.assertEqual(len(slow), 1, done.stdout)
+        self.assertIn("tests/by_value/test_zz_last.py took ", slow[0])
 
     def test_a_bare_python_name_is_resolved_to_its_full_path_for_the_first_environment(self):
         """The first pass runs on the interpreter `$PYTHON` names, not on what `uv` finds for a word.

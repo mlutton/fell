@@ -31,7 +31,8 @@ Known gaps, each pinned by a test that shows it passes:
   test, outside the by-value phase: no refusal, and it holds a merge all the same;
 - an effect in a class's `tearDownClass` or a module's `tearDownModule` runs when the next class or
   module starts (the last of a folder, when the folder ends), so the line names the file then running;
-  the time of a teardown is charged to the file running when it happens;
+  the time of a teardown is charged to the file running when it happens, and the folder's last
+  class and module, torn down when the folder ends, to that folder's last file;
 - a child process a file starts and leaves running is charged to a later file's time, because
   `RUSAGE_CHILDREN` counts only children that were waited for.
 
@@ -51,8 +52,8 @@ tests, a path under `tests/` that is not loaded (a sub-package, a linked folder,
 `__init__.py` or a `test*.py` name that is not `test_*.py`, each of which `unittest discover` could
 have run; `layout_problems` is the table) and a file that fails to import (never a skip) fail the run.
 
-Exit codes: 0 every test passed and nothing was refused; 1 a test failed, an effect was refused, or
-the layout is wrong.
+Exit codes: 0 every test passed, nothing was refused and no file was over its limit; 1 a test failed,
+an effect was refused, a file was over its limit or had no timing, or the layout is wrong.
 
 Functional core: `refused_effect(event, phase)`, `cpu_used(...)` and `slow_files(timings, limits)`;
 time is passed in as values. Shell: the hook, the phase, `sys.path`, loading, running and the clock reads.
@@ -318,10 +319,15 @@ def main():
             suite.addTest(load(path))
             timings[name] = cpu_used_since(before)
             suites.append(suite)
+        charged = sum(timings.values())
+        before = clocks()
         with warnings.catch_warnings():
             if not sys.warnoptions:
                 warnings.simplefilter("default")  # set after the imports, as `python -m unittest` does
             unittest.TestSuite(suites)(result)  # tears the folder's last class and module down inside its phase
+        if suites:  # the time no file's run was charged for (the last teardown) goes to the folder's last file
+            left = cpu_used_since(before) - (sum(timings.values()) - charged)
+            timings[suites[-1].name] += max(left, 0.0)
         # unittest keeps the last class of a run in the result and tears it down again at the next run's
         # first test; one run per folder on one result needs it forgotten.
         result._previousTestClass = None

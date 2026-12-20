@@ -50,6 +50,7 @@ running.
 import sys
 import time
 import unittest
+import warnings
 from importlib import util
 from pathlib import Path
 
@@ -187,6 +188,14 @@ def layout_problems(entries):
             bad = False
         if bad:
             problems.append(f"{path} is not loaded: only tests/by_value/test_*.py and tests/with_effects/test_*.py are, and no other folder, link, `__init__.py` or `test*.py` name is allowed under tests/, and only `.pyc` files inside `__pycache__`")
+    seen = {}
+    for path, kind in sorted(entries):
+        parts = path.split("/")
+        if kind == "file" and len(parts) == 3 and parts[1] in ("by_value", "with_effects") and parts[2].endswith(".py"):
+            seen.setdefault(parts[2], []).append(path)
+    for name, paths in sorted(seen.items()):
+        if len(paths) > 1:
+            problems.append(f"{paths[-1]} is in both folders: a module name is imported once, so give each file its own name")
     return problems
 
 
@@ -207,16 +216,10 @@ def tests_entries():
 
 
 def layout_errors():
-    errors, names = layout_problems(tests_entries()), {}
+    errors = layout_problems(tests_entries())
     for folder in FOLDERS:
-        files = test_files(folder)
-        if not files:
+        if not test_files(folder):
             errors.append(f"{folder} has no tests")
-        for path in files:
-            names.setdefault(path.name, []).append(folder)
-    for name, folders in sorted(names.items()):
-        if len(folders) > 1:
-            errors.append(f"{name} is in both folders: a test file's name is its own")
     return errors
 
 
@@ -231,14 +234,17 @@ def main():
     started = time.perf_counter()
     unittest.registerResult(result)
     result.startTestRun()
-    for folder, phase in zip(FOLDERS, (BY_VALUE, WITH_EFFECTS)):
-        guard.phase = phase
-        for path in test_files(folder):
-            guard.path = path.relative_to(ROOT).as_posix()
+    with warnings.catch_warnings():
+        if not sys.warnoptions:
+            warnings.simplefilter("default")  # what `python -m unittest` sets, so a test's warning shows as it does there
+        for folder, phase in zip(FOLDERS, (BY_VALUE, WITH_EFFECTS)):
+            guard.phase = phase
+            for path in test_files(folder):
+                guard.path = path.relative_to(ROOT).as_posix()
+                guard.test = None
+                load(path).run(result)
             guard.test = None
-            load(path).run(result)
-        guard.test = None
-    guard.phase = None
+        guard.phase = None
     result.stopTestRun()
     elapsed = time.perf_counter() - started
     result.printErrors()

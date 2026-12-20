@@ -391,6 +391,21 @@ class CheckCommand(unittest.TestCase):
         self.assertEqual(done.returncode, 1, done.stdout)
         self.assertIn("check: failed: tests", done.stdout)
 
+    def test_a_warning_that_unittest_discover_would_show_fails_a_test_that_asserts_there_is_none(self):
+        """`python -m unittest` sets the warnings filter to `default`; a test that records warnings and
+        asserts none was raised fails there, and must fail under the runner too."""
+        self.small_suite("pass")
+        source = (
+            "import unittest\nimport warnings\n\n\nclass T(unittest.TestCase):\n    def test_it(self):\n"
+            "        with warnings.catch_warnings(record=True) as caught:\n"
+            "            warnings.warn('old', DeprecationWarning)\n"
+            "        self.assertEqual(caught, [])\n"
+        )
+        self.add("by_value", "test_warns.py", source)
+        done = self.run_check()
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn("check: failed: tests", done.stdout)
+
     def test_a_package_named_like_the_cache_folder_fails_the_runner_naming_it(self):
         """`unittest discover` imports `tests/by_value/__pycache__/__init__.py` as a package and runs its
         tests (the `imports` stage does too, unhooked, so the runner is run on its own here)."""

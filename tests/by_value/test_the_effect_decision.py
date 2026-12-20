@@ -147,6 +147,13 @@ class LayoutProblems(unittest.TestCase):
         self.assertEqual(len(self.problems(("tests/with_effects/__pycache__", "link"))), 1)
         self.assertEqual(len(self.problems(("tests/with_effects/__pycache__", "file"))), 1)
 
+    def test_a_module_of_one_name_in_both_folders_is_a_problem_test_file_or_helper(self):
+        for name in ("test_same.py", "helper.py"):
+            with self.subTest(name=name):
+                found = self.problems((f"tests/by_value/{name}", "file"), (f"tests/with_effects/{name}", "file"))
+                self.assertEqual(len(found), 1)
+                self.assertIn(f"{name} is in both folders", found[0])
+
     def test_a_problem_names_its_path_and_the_fix(self):
         found = self.problems(("tests/third", "dir"))[0]
         self.assertTrue(found.startswith("tests/third is not loaded"))

@@ -104,7 +104,7 @@ def refused_effect(event, phase):
 
 def cpu_used(process_before, process_after, children_before, children_after):
     """CPU seconds of a stretch of work: the process's own plus its waited-for children's (each as
-    user plus system seconds)."""
+    user plus system seconds). A child left running is not counted until some later stretch waits for it."""
     return (process_after - process_before) + (children_after - children_before)
 
 
@@ -126,6 +126,7 @@ def slow_files(timings, limits):
     return lines
 
 
+# Shell: the two functions below read the clocks; the decisions above them do not.
 def cpu_used_since(before):
     """The CPU seconds since `before`, a pair read by `clocks`."""
     after = clocks()

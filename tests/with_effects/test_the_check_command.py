@@ -326,7 +326,8 @@ class CheckCommand(unittest.TestCase):
         self.assertGreaterEqual(float(line.split()[2]), 3.0, line)
 
     def test_a_bare_python_name_is_resolved_to_its_full_path_for_the_first_environment(self):
-        """The first pass runs on the interpreter `$PYTHON` names, not on what `uv` finds for a word."""
+        """The first pass runs on the interpreter `$PYTHON` names, not on what `uv` finds for a word.
+        Red on the base, which passes the bare name on to `uv venv --python`."""
         self.small_suite("pass")
         folder = Path(self.tmp.name) / "named python"
         folder.mkdir()

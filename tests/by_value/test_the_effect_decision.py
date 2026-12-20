@@ -135,6 +135,18 @@ class LayoutProblems(unittest.TestCase):
     def test_a_test_file_directly_under_tests_is_a_problem(self):
         self.assertEqual(len(self.problems(("tests/test_top.py", "file"))), 1)
 
+    def test_only_compiled_files_may_be_inside_a_cache_folder(self):
+        for path in ("tests/by_value/__pycache__/__init__.py", "tests/by_value/__pycache__/test_x.py",
+                     "tests/with_effects/__pycache__/helper.py"):
+            with self.subTest(path=path):
+                self.assertEqual(len(self.problems((path, "file"))), 1)
+        self.assertEqual(len(self.problems(("tests/by_value/__pycache__/sub", "dir"))), 1)
+        self.assertEqual(len(self.problems(("tests/by_value/__pycache__/x.pyc", "link"))), 1)
+
+    def test_a_cache_folder_that_is_a_link_or_a_file_is_a_problem(self):
+        self.assertEqual(len(self.problems(("tests/with_effects/__pycache__", "link"))), 1)
+        self.assertEqual(len(self.problems(("tests/with_effects/__pycache__", "file"))), 1)
+
     def test_a_problem_names_its_path_and_the_fix(self):
         found = self.problems(("tests/third", "dir"))[0]
         self.assertTrue(found.startswith("tests/third is not loaded"))

@@ -161,27 +161,31 @@ def layout_problems(entries):
     `tests/by_value/test_*.py` and `tests/with_effects/test_*.py`; anything else `unittest discover`
     could have run, or that could hide a test from the hook, is a problem and names its path:
     a folder or link anywhere under `tests/` other than the two folders, an `__init__.py`, and a
-    `test*.py` name that is not `test_*.py` directly in one of the two folders. A `__pycache__`
-    folder and what is inside a problem folder are not reported.
+    `test*.py` name that is not `test_*.py` directly in one of the two folders, and anything but a
+    `.pyc` file inside a `__pycache__` folder (`discover` imports a package there). What is inside a
+    problem folder is not reported again.
     """
     folders = {"tests/by_value", "tests/with_effects"}
     problems = []
     for path, kind in sorted(entries):
         parts = path.split("/")
         name = parts[-1]
-        if "__pycache__" in parts or len(parts) > 3:
-            continue
-        in_folder = len(parts) == 3 and "/".join(parts[:2]) in folders
-        if kind in ("dir", "link") and name != "__pycache__":
+        if len(parts) > 3 and "__pycache__" not in parts[:3]:
+            continue  # inside a problem folder, which is reported by its own path
+        if "__pycache__" in parts[:-1]:
+            bad = not (kind == "file" and name.endswith(".pyc") and parts[-2] == "__pycache__")
+        elif name == "__pycache__":
+            bad = kind != "dir"
+        elif kind in ("dir", "link"):
             bad = not (len(parts) == 2 and path in folders and kind == "dir")
         elif name == "__init__.py":
             bad = True
         elif name.startswith("test") and name.endswith(".py"):
-            bad = not (in_folder and name.startswith("test_"))
+            bad = not (len(parts) == 3 and "/".join(parts[:2]) in folders and name.startswith("test_"))
         else:
             bad = False
         if bad:
-            problems.append(f"{path} is not loaded: only tests/by_value/test_*.py and tests/with_effects/test_*.py are, and no other folder, link, `__init__.py` or `test*.py` name is allowed under tests/")
+            problems.append(f"{path} is not loaded: only tests/by_value/test_*.py and tests/with_effects/test_*.py are, and no other folder, link, `__init__.py` or `test*.py` name is allowed under tests/, and only `.pyc` files inside `__pycache__`")
     return problems
 
 

@@ -370,12 +370,14 @@ class CheckCommand(unittest.TestCase):
         (by_value / "pkg").mkdir()
         self.add("by_value", "pkg/__init__.py", self.case(self.STARTS_A_PROCESS, "import subprocess\n"))
         self.add("by_value", "testshort.py", self.case(self.FAILING))
+        (by_value / "__pycache__").mkdir()
+        self.add("by_value", "__pycache__/__init__.py", self.case(self.FAILING))
         (self.copy / "tests" / "third").mkdir()
         self.add("third", "test_elsewhere.py", self.case(self.FAILING))
         done = self.run_check()
         self.assertEqual(done.returncode, 1, done.stdout)
         for name in ("tests/by_value/sub", "tests/by_value/linked", "tests/by_value/pkg",
-                     "tests/by_value/testshort.py", "tests/third"):
+                     "tests/by_value/testshort.py", "tests/by_value/__pycache__/__init__.py", "tests/third"):
             self.assertIn(f"{name} is not loaded", done.stdout)
 
     def test_a_by_value_test_that_starts_a_process_fails_the_stage_naming_file_test_and_event(self):

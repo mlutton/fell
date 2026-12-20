@@ -138,7 +138,8 @@ def test_files(folder):
 
 
 def load(path):
-    """The tests of one file, loaded by its plain name with its folder on sys.path; a failed import is a failing test."""
+    """The tests of one file, loaded by its plain name with its folder on sys.path (and the pattern
+    `unittest discover` passes to a module's `load_tests`); a failed import is a failing test."""
     folder = str(path.parent)
     if folder not in sys.path:
         sys.path.insert(0, folder)
@@ -148,7 +149,7 @@ def load(path):
         module = util.module_from_spec(spec)
         sys.modules[name] = module
         spec.loader.exec_module(module)
-        return unittest.defaultTestLoader.loadTestsFromModule(module)
+        return unittest.defaultTestLoader.loadTestsFromModule(module, pattern="test*.py")
     except BaseException as error:
         return unittest.TestSuite([ImportFailure(path.relative_to(ROOT).as_posix(), error)])
 

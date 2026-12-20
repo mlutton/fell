@@ -159,7 +159,7 @@ stage() {
     shift
     (
         ulimit -f "$FILE_BLOCKS" && ulimit -v "$ADDRESS_KB" || exit 125
-        exec timeout "$BUDGET_SECONDS" "$PYTHON" "$@"
+        exec timeout "$BUDGET_SECONDS" "$PYTHON" -B "$@"
     ) >"$output" 2>&1
     code=$?
     ran=$(sed -n 's/^Ran \([0-9][0-9]*\) tests\{0,1\} in .*/\1/p' "$output" | tail -n 1)

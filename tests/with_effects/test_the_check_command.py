@@ -378,6 +378,19 @@ class CheckCommand(unittest.TestCase):
                      "tests/by_value/testshort.py", "tests/third"):
             self.assertIn(f"{name} is not loaded", done.stdout)
 
+    def test_a_load_tests_function_that_depends_on_the_pattern_is_given_the_discover_pattern(self):
+        """`unittest discover` passes `test*.py` to a module's `load_tests`; the runner passes the same, so a
+        file whose `load_tests` returns its tests only for that pattern still runs them (and fails)."""
+        self.small_suite("pass")
+        source = (
+            "import unittest\n\n\nclass T(unittest.TestCase):\n    def test_it(self):\n        self.fail('no')\n\n\n"
+            "def load_tests(loader, tests, pattern):\n    return tests if pattern == 'test*.py' else unittest.TestSuite()\n"
+        )
+        self.add("by_value", "test_lt.py", source)
+        done = self.run_check()
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn("check: failed: tests", done.stdout)
+
     def test_a_package_named_like_the_cache_folder_fails_the_runner_naming_it(self):
         """`unittest discover` imports `tests/by_value/__pycache__/__init__.py` as a package and runs its
         tests (the `imports` stage does too, unhooked, so the runner is run on its own here)."""

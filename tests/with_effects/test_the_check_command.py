@@ -358,18 +358,24 @@ class CheckCommand(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stdout)
 
     def test_a_test_file_the_runner_does_not_load_fails_the_run_naming_it(self):
-        """The base's `unittest discover` ran `test*.py` files in a sub-package and files named `testX.py`;
-        the runner loads only `tests/<folder>/test_*.py`, so each other form fails the run."""
+        """The base's `unittest discover` ran `test*.py` files in a sub-package, in a linked folder and
+        under names like `testX.py`; the runner loads only `tests/<folder>/test_*.py`, so each other
+        form fails the run, naming the path."""
         self.small_suite("pass")
-        (self.copy / "tests" / "by_value" / "sub").mkdir()
+        by_value = self.copy / "tests" / "by_value"
+        (by_value / "sub").mkdir()
         self.add("by_value", "sub/__init__.py", "")
         self.add("by_value", "sub/test_deep.py", self.case(self.FAILING))
+        (by_value / "linked").symlink_to(by_value / "sub", target_is_directory=True)
+        (by_value / "pkg").mkdir()
+        self.add("by_value", "pkg/__init__.py", self.case(self.STARTS_A_PROCESS, "import subprocess\n"))
         self.add("by_value", "testshort.py", self.case(self.FAILING))
         (self.copy / "tests" / "third").mkdir()
         self.add("third", "test_elsewhere.py", self.case(self.FAILING))
         done = self.run_check()
         self.assertEqual(done.returncode, 1, done.stdout)
-        for name in ("tests/by_value/sub/test_deep.py", "tests/by_value/testshort.py", "tests/third/test_elsewhere.py"):
+        for name in ("tests/by_value/sub", "tests/by_value/linked", "tests/by_value/pkg",
+                     "tests/by_value/testshort.py", "tests/third"):
             self.assertIn(f"{name} is not loaded", done.stdout)
 
     def test_a_by_value_test_that_starts_a_process_fails_the_stage_naming_file_test_and_event(self):

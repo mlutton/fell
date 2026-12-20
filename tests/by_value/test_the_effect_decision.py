@@ -84,5 +84,62 @@ class RefusedEffect(unittest.TestCase):
         self.assertEqual(set(REFUSED_EVENTS), set(runner.REFUSED))
 
 
+OK_ENTRIES = [
+    ("tests/by_value", "dir"), ("tests/with_effects", "dir"),
+    ("tests/by_value/test_a.py", "file"), ("tests/with_effects/test_b.py", "file"),
+    ("tests/by_value/sample_fixtures.py", "file"), ("tests/by_value/core_check_data.json", "file"),
+    ("tests/by_value/__pycache__", "dir"), ("tests/by_value/__pycache__/test_a.cpython-314.pyc", "file"),
+    ("tests/helper.py", "file"),
+]
+
+
+class LayoutProblems(unittest.TestCase):
+    """`layout_problems`: one row per form of path under `tests/`. Red on the base: no such function."""
+
+    def problems(self, *extra):
+        return runner.layout_problems(OK_ENTRIES + list(extra))
+
+    def test_the_two_folders_their_tests_modules_data_and_caches_are_fine(self):
+        self.assertEqual(runner.layout_problems(OK_ENTRIES), [])
+
+    def test_a_subfolder_of_a_test_folder_is_a_problem(self):
+        self.assertEqual(len(self.problems(("tests/by_value/sub", "dir"))), 1)
+        self.assertEqual(len(self.problems(("tests/with_effects/sub", "dir"))), 1)
+
+    def test_what_is_inside_a_problem_folder_is_not_reported_again(self):
+        found = self.problems(("tests/by_value/sub", "dir"), ("tests/by_value/sub/test_deep.py", "file"),
+                              ("tests/by_value/sub/__init__.py", "file"))
+        self.assertEqual(len(found), 1)
+        self.assertIn("tests/by_value/sub is not loaded", found[0])
+
+    def test_a_link_in_a_test_folder_is_a_problem_whatever_it_points_at(self):
+        self.assertEqual(len(self.problems(("tests/by_value/linked", "link"))), 1)
+        self.assertEqual(len(self.problems(("tests/with_effects/linked", "link"))), 1)
+
+    def test_a_link_in_place_of_a_test_folder_is_a_problem(self):
+        found = runner.layout_problems([("tests/by_value", "link"), ("tests/with_effects", "dir")])
+        self.assertEqual(len(found), 1)
+
+    def test_a_folder_under_tests_other_than_the_two_is_a_problem(self):
+        self.assertEqual(len(self.problems(("tests/third", "dir"))), 1)
+
+    def test_an_init_file_in_a_test_folder_or_under_tests_is_a_problem(self):
+        self.assertEqual(len(self.problems(("tests/by_value/__init__.py", "file"))), 1)
+        self.assertEqual(len(self.problems(("tests/__init__.py", "file"))), 1)
+
+    def test_a_test_name_that_is_not_test_underscore_is_a_problem_in_either_folder(self):
+        for path in ("tests/by_value/testshort.py", "tests/with_effects/testshort.py", "tests/by_value/test.py"):
+            with self.subTest(path=path):
+                self.assertEqual(len(self.problems((path, "file"))), 1)
+
+    def test_a_test_file_directly_under_tests_is_a_problem(self):
+        self.assertEqual(len(self.problems(("tests/test_top.py", "file"))), 1)
+
+    def test_a_problem_names_its_path_and_the_fix(self):
+        found = self.problems(("tests/third", "dir"))[0]
+        self.assertTrue(found.startswith("tests/third is not loaded"))
+        self.assertIn("tests/by_value/test_*.py", found)
+
+
 if __name__ == "__main__":
     unittest.main()

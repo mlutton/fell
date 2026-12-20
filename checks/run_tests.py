@@ -36,8 +36,9 @@ refused event that does not fail the run; a moved file that by-value tests still
 
 The run prints one `Ran N tests in X s` and `OK` or `FAILED`, and exits 0 or 1, as unittest does, so
 `checks/all.sh` reads it the same way. Two files of one name in the two folders, a folder with no
-tests, a `test*.py` file under `tests/` that is not loaded (one in a sub-package or a third folder,
-which `unittest discover` would have run) and a file that fails to import (never a skip) fail the run.
+tests, a path under `tests/` that is not loaded (a sub-package, a linked folder, a third folder, an
+`__init__.py` or a `test*.py` name that is not `test_*.py`, each of which `unittest discover` could
+have run; `layout_problems` is the table) and a file that fails to import (never a skip) fail the run.
 
 Exit codes: 0 every test passed and nothing was refused; 1 a test failed, an effect was refused, or
 the layout is wrong.
@@ -152,12 +153,56 @@ def load(path):
         return unittest.TestSuite([ImportFailure(path.relative_to(ROOT).as_posix(), error)])
 
 
+def layout_problems(entries):
+    """The problems in the layout of `tests/`, decided from its entries alone.
+
+    `entries` is every path under `tests/` as `(path relative to the repository root, kind)`, where
+    kind is "file", "dir" or "link" (a link of any target, never followed). A run loads only
+    `tests/by_value/test_*.py` and `tests/with_effects/test_*.py`; anything else `unittest discover`
+    could have run, or that could hide a test from the hook, is a problem and names its path:
+    a folder or link anywhere under `tests/` other than the two folders, an `__init__.py`, and a
+    `test*.py` name that is not `test_*.py` directly in one of the two folders. A `__pycache__`
+    folder and what is inside a problem folder are not reported.
+    """
+    folders = {"tests/by_value", "tests/with_effects"}
+    problems = []
+    for path, kind in sorted(entries):
+        parts = path.split("/")
+        name = parts[-1]
+        if "__pycache__" in parts or len(parts) > 3:
+            continue
+        in_folder = len(parts) == 3 and "/".join(parts[:2]) in folders
+        if kind in ("dir", "link") and name != "__pycache__":
+            bad = not (len(parts) == 2 and path in folders and kind == "dir")
+        elif name == "__init__.py":
+            bad = True
+        elif name.startswith("test") and name.endswith(".py"):
+            bad = not (in_folder and name.startswith("test_"))
+        else:
+            bad = False
+        if bad:
+            problems.append(f"{path} is not loaded: only tests/by_value/test_*.py and tests/with_effects/test_*.py are, and no other folder, link, `__init__.py` or `test*.py` name is allowed under tests/")
+    return problems
+
+
+def tests_entries():
+    """Every path under `tests/` with its kind; a link is reported, never followed."""
+    entries, stack = [], [ROOT / "tests"]
+    while stack:
+        for entry in sorted(stack.pop().iterdir()):
+            path = entry.relative_to(ROOT).as_posix()
+            if entry.is_symlink():
+                entries.append((path, "link"))
+            elif entry.is_dir():
+                entries.append((path, "dir"))
+                stack.append(entry)
+            else:
+                entries.append((path, "file"))
+    return entries
+
+
 def layout_errors():
-    errors, names = [], {}
-    loaded = {path for folder in FOLDERS for path in test_files(folder)}
-    for path in sorted((ROOT / "tests").rglob("test*.py")):
-        if path not in loaded:
-            errors.append(f"{path.relative_to(ROOT).as_posix()} is not loaded: a test file is tests/by_value/test_*.py or tests/with_effects/test_*.py")
+    errors, names = layout_problems(tests_entries()), {}
     for folder in FOLDERS:
         files = test_files(folder)
         if not files:

@@ -4,7 +4,8 @@ A test that starts git with the caller's environment can aim it at the caller's
 repository: with GIT_DIR set, the test's commits land there. The helper is
 `fell.core.environment.git_environment`, the same one the shell uses.
 
-This reads every .py file under this folder and fails on:
+This reads every .py file under `tests/` (both `by_value/` and `with_effects/`: the files that start
+processes are in the second) and fails on:
 
 * `os.environ` used for anything but: reading one variable (`os.environ[name]`,
   `os.environ.get(...)`, `name in os.environ`), being the first argument of the
@@ -31,6 +32,7 @@ import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+TESTS = HERE.parent
 HELPER = "git_environment"
 HELPER_MODULES = ("environment",)  # in fell.core
 SUBPROCESS_CALLS = {"run", "Popen", "check_output", "check_call", "call", "getoutput", "getstatusoutput"}
@@ -214,11 +216,18 @@ class TheRules(unittest.TestCase):
             (Path(folder) / "sub" / "test_b.py").write_text("import subprocess\nsubprocess.run(['x'])\n")
             self.assertEqual(scan(Path(folder)), [f"sub/test_b.py:2: {MSG_NO_ENV}"])
 
+    def test_the_effects_folder_is_scanned_with_the_by_value_one(self):
+        """Regression: green on the base, where a planted file in any subfolder was already found."""
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "with_effects").mkdir()
+            (Path(folder) / "with_effects" / "test_c.py").write_text("import subprocess\nsubprocess.run(['x'])\n")
+            self.assertEqual(scan(Path(folder)), [f"with_effects/test_c.py:2: {MSG_NO_ENV}"])
+
 
 class EveryTestFile(unittest.TestCase):
     def test_no_test_passes_the_callers_environment_on(self):
-        self.assertIn(HERE / "test_the_hooks.py", HERE.glob("test_*.py"))
-        self.assertEqual("\n".join(scan(HERE)), "")
+        self.assertIn(TESTS / "with_effects" / "test_the_hooks.py", TESTS.rglob("test_*.py"))
+        self.assertEqual("\n".join(scan(TESTS)), "")
 
 
 if __name__ == "__main__":

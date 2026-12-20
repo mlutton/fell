@@ -370,15 +370,26 @@ class CheckCommand(unittest.TestCase):
         (by_value / "pkg").mkdir()
         self.add("by_value", "pkg/__init__.py", self.case(self.STARTS_A_PROCESS, "import subprocess\n"))
         self.add("by_value", "testshort.py", self.case(self.FAILING))
-        (by_value / "__pycache__").mkdir()
-        self.add("by_value", "__pycache__/__init__.py", self.case(self.FAILING))
         (self.copy / "tests" / "third").mkdir()
         self.add("third", "test_elsewhere.py", self.case(self.FAILING))
         done = self.run_check()
         self.assertEqual(done.returncode, 1, done.stdout)
         for name in ("tests/by_value/sub", "tests/by_value/linked", "tests/by_value/pkg",
-                     "tests/by_value/testshort.py", "tests/by_value/__pycache__/__init__.py", "tests/third"):
+                     "tests/by_value/testshort.py", "tests/third"):
             self.assertIn(f"{name} is not loaded", done.stdout)
+
+    def test_a_package_named_like_the_cache_folder_fails_the_runner_naming_it(self):
+        """`unittest discover` imports `tests/by_value/__pycache__/__init__.py` as a package and runs its
+        tests (the `imports` stage does too, unhooked, so the runner is run on its own here)."""
+        self.small_suite("pass")
+        (self.copy / "tests" / "by_value" / "__pycache__").mkdir()
+        self.add("by_value", "__pycache__/__init__.py", self.case(self.FAILING))
+        done = subprocess.run(
+            [sys.executable, "-B", str(self.copy / "checks" / "run_tests.py")], cwd=self.copy,
+            env={"PATH": os.environ["PATH"]}, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        )
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn("tests/by_value/__pycache__/__init__.py is not loaded", done.stdout)
 
     def test_a_by_value_test_that_starts_a_process_fails_the_stage_naming_file_test_and_event(self):
         self.small_suite("pass")

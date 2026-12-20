@@ -28,6 +28,9 @@ Known gaps, each pinned by a test that shows it passes:
 - on Python 3.12 a sleep raises no event, and a `multiprocessing` `spawn` raises none on 3.12 and
   3.13 (on 3.14 only `_posixsubprocess.fork_exec`).
 
+What holds a merge: a by-value test that starts a process, socket or thread, sleeps or signals; a
+refused event that does not fail the run; a moved file that by-value tests still import.
+
 The run prints one `Ran N tests in X s` and `OK` or `FAILED`, and exits 0 or 1, as unittest does, so
 `checks/all.sh` reads it the same way. Two files of one name in the two folders, a folder with no
 tests and a file that fails to import (never a skip) fail the run.

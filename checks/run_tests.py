@@ -1,0 +1,194 @@
+#!/usr/bin/env python3
+"""Run the whole suite in one process: `tests/by_value/` first, then `tests/with_effects/`.
+
+A by-value test decides things from values. It may read and write files, use `tempfile` and
+`importlib`, and call the app through Flask's in-process test client. It may not start a process,
+open a socket, start a thread, sleep or signal: those tests go in `tests/with_effects/`. The guard is
+one audit hook (`sys.addaudithook`), installed before the first by-value file loads. While the phase
+is "by value" it refuses each event of `REFUSED` by raising from the hook, so the effect does not
+happen, and it also records the event, so the run fails even when the test swallows the exception.
+The refusal is one line on standard error, once for each distinct file, test and event:
+`<path>: <test id>: <event>: a test with this effect goes in tests/with_effects/`. An effect while
+no test is running (at import, in `setUpModule`, `setUpClass`, a cleanup) names `(outside a test)`.
+
+`REFUSED` is the effect rows of Python's audit events table
+(https://docs.python.org/3/library/audit_events.html), confirmed against it on 2026-12-20 (the page
+then described Python 3.15; each name was also fired on 3.14 where a test can fire it). The guard is a
+hook over open input: what it names it refuses; what Python raises no event for it does not see.
+Known gaps, each pinned by a test that shows it passes:
+
+- a `faulthandler.dump_traceback_later` timer, a blocking `os.pipe` read, an import alone that
+  starts nothing (`werkzeug.serving`), a file written outside a temporary folder: no event;
+- waits with a timeout (`threading.Event().wait(0.01)`, `select.select`, `Lock.acquire(timeout=...)`):
+  no event, so a by-value test that waits costs wall time unseen; the stage's `timeout` is the only
+  bound;
+- `signal.alarm` and `signal.setitimer`: no event;
+- `import tests.with_effects.<file>` by a by-value file resolves as a namespace package from the
+  repository root (the runner keeps the effects folder off the path for plain names only);
+- on Python 3.12 a sleep raises no event, and a `multiprocessing` `spawn` raises none on 3.12 and
+  3.13 (on 3.14 only `_posixsubprocess.fork_exec`).
+
+The run prints one `Ran N tests in X s` and `OK` or `FAILED`, and exits 0 or 1, as unittest does, so
+`checks/all.sh` reads it the same way. Two files of one name in the two folders, a folder with no
+tests and a file that fails to import (never a skip) fail the run.
+
+Exit codes: 0 every test passed and nothing was refused; 1 a test failed, an effect was refused, or
+the layout is wrong.
+
+Functional core: `refused_effect(event, phase)`. Shell: the hook, the phase, `sys.path`, loading and
+running.
+"""
+
+import sys
+import time
+import unittest
+from importlib import util
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+FOLDERS = ("tests/by_value", "tests/with_effects")
+
+BY_VALUE = "by value"
+WITH_EFFECTS = "with effects"
+OUTSIDE_A_TEST = "(outside a test)"
+
+REFUSED = frozenset({
+    # process
+    "subprocess.Popen", "_posixsubprocess.fork_exec", "os.system", "os.exec", "os.posix_spawn",
+    "os.spawn", "os.fork", "os.forkpty", "os.kill", "os.killpg", "signal.pthread_kill",
+    "ctypes.dlopen", "ctypes.call_function", "sys.remote_exec",
+    # socket
+    "socket.__new__", "socket.connect", "socket.bind", "socket.getaddrinfo", "socket.gethostbyname",
+    "socket.gethostbyaddr", "socket.getnameinfo", "socket.getservbyname", "socket.getservbyport",
+    # thread
+    "_thread.start_new_thread", "_thread.start_joinable_thread",
+    # time and the outside world
+    "time.sleep", "webbrowser.open",
+})
+
+
+def refused_effect(event, phase):
+    """The refusal text for an audit event, or None. Decided from the event's name and the phase alone."""
+    if phase != BY_VALUE:
+        return None
+    if not isinstance(event, str):
+        return f"{event!r}: an event whose name is not text is refused; a test with this effect goes in tests/with_effects/"
+    if event in REFUSED:
+        return f"{event}: a test with this effect goes in tests/with_effects/"
+    return None
+
+
+class Guard:
+    """The hook's state: the phase, the file and test now running, and every refusal made."""
+
+    def __init__(self):
+        self.phase = None
+        self.path = None
+        self.test = None
+        self.lines = []
+        self._seen = set()
+
+    def __call__(self, event, args):
+        reason = refused_effect(event, self.phase)
+        if reason is None:
+            return
+        test = self.test or OUTSIDE_A_TEST
+        key = (self.path, test, event if isinstance(event, str) else repr(event))
+        line = f"{self.path}: {test}: {reason}"
+        if key not in self._seen:
+            self._seen.add(key)
+            self.lines.append(line)
+        raise RuntimeError(line)
+
+
+class Result(unittest.TextTestResult):
+    guard = None
+
+    def startTest(self, test):
+        self.guard.test = test.id()
+        super().startTest(test)
+
+    def stopTest(self, test):
+        super().stopTest(test)
+        self.guard.test = None
+
+
+class ImportFailure(unittest.TestCase):
+    def __init__(self, path, error):
+        super().__init__("runTest")
+        self.path, self.error = path, error
+
+    def id(self):
+        return f"import of {self.path}"
+
+    def runTest(self):
+        raise self.error
+
+
+def test_files(folder):
+    return sorted((ROOT / folder).glob("test_*.py"))
+
+
+def load(path):
+    """The tests of one file, loaded by its plain name with its folder on sys.path; a failed import is a failing test."""
+    folder = str(path.parent)
+    if folder not in sys.path:
+        sys.path.insert(0, folder)
+    name = path.stem
+    try:
+        spec = util.spec_from_file_location(name, path)
+        module = util.module_from_spec(spec)
+        sys.modules[name] = module
+        spec.loader.exec_module(module)
+        return unittest.defaultTestLoader.loadTestsFromModule(module)
+    except BaseException as error:
+        return unittest.TestSuite([ImportFailure(path.relative_to(ROOT).as_posix(), error)])
+
+
+def layout_errors():
+    errors, names = [], {}
+    for folder in FOLDERS:
+        files = test_files(folder)
+        if not files:
+            errors.append(f"{folder} has no tests")
+        for path in files:
+            names.setdefault(path.name, []).append(folder)
+    for name, folders in sorted(names.items()):
+        if len(folders) > 1:
+            errors.append(f"{name} is in both folders: a test file's name is its own")
+    return errors
+
+
+def main():
+    sys.path[:] = [str(ROOT)] + [p for p in sys.path if Path(p or ".").resolve() != Path(__file__).resolve().parent]
+    errors = layout_errors()
+    guard = Guard()
+    sys.addaudithook(guard)
+    stream = sys.stderr
+    result = unittest.TextTestRunner(stream=stream, resultclass=Result)._makeResult()
+    result.guard = guard
+    started = time.perf_counter()
+    unittest.registerResult(result)
+    result.startTestRun()
+    for folder, phase in zip(FOLDERS, (BY_VALUE, WITH_EFFECTS)):
+        guard.phase = phase
+        for path in test_files(folder):
+            guard.path = path.relative_to(ROOT).as_posix()
+            guard.test = None
+            load(path).run(result)
+        guard.test = None
+    guard.phase = None
+    result.stopTestRun()
+    elapsed = time.perf_counter() - started
+    result.printErrors()
+    for line in errors + guard.lines:
+        print(line, file=stream)
+    count = result.testsRun
+    print(f"\nRan {count} test{'' if count == 1 else 's'} in {elapsed:.3f}s\n", file=stream)
+    failed = not result.wasSuccessful() or bool(errors) or bool(guard.lines)
+    print("FAILED" if failed else "OK", file=stream)
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

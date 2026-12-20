@@ -59,7 +59,7 @@ class CheckCommand(unittest.TestCase):
         for name in ("fell", "tests", "checks"):
             shutil.copytree(ROOT / name, self.copy / name, ignore=ignore)
         # The copy must not hold this file: a stage that ran the whole suite there would run it again.
-        (self.copy / "tests" / "by_value" / Path(__file__).name).unlink()
+        (self.copy / "tests" / "with_effects" / Path(__file__).name).unlink()
         # The running Python need not be one the repository lists.
         self.list_versions(MINE)
         uv_folder = Path(self.tmp.name) / "uv bin"
@@ -103,10 +103,15 @@ class CheckCommand(unittest.TestCase):
         (self.copy / "checks" / "python-versions").write_text("".join(v + "\n" for v in versions))
 
     def small_suite(self, body):
-        """Replace the copy's tests with the two named stage files, so a pass costs nothing."""
+        """Replace the copy's tests with the two named stage files, so a pass costs nothing. The
+        effects folder holds one passing test, because a folder with no tests fails the run."""
         tests = self.copy / "tests" / "by_value"
-        shutil.rmtree(tests)
-        tests.mkdir()
+        for folder in (tests, self.copy / "tests" / "with_effects"):
+            shutil.rmtree(folder)
+            folder.mkdir()
+        (self.copy / "tests" / "with_effects" / "test_effects_placeholder.py").write_text(
+            "import unittest\n\n\nclass T(unittest.TestCase):\n    def test_it(self):\n        pass\n"
+        )
         for name in ("test_every_import_resolves.py", "test_the_core_has_no_effects.py"):
             (tests / name).write_text(
                 "import os, unittest\n\n\nclass T(unittest.TestCase):\n"
@@ -274,6 +279,166 @@ class CheckCommand(unittest.TestCase):
         self.assertEqual(done.returncode, 1, done.stdout)
         self.assertIn("imports: failed", done.stdout)
         self.assertIn("check: failed: imports", done.stdout)
+
+    def add(self, folder, name, source):
+        """Write one test file into the copy's `tests/<folder>/`."""
+        (self.copy / "tests" / folder / name).write_text(source)
+
+    def case(self, body, imports="", setup=""):
+        """A test file with one test whose body is `body`."""
+        return f"import unittest\n{imports}\n\n\nclass T(unittest.TestCase):\n{setup}    def test_it(self):\n        {body}\n"
+
+    FAILING = "self.fail('no')"
+    STARTS_A_PROCESS = "subprocess.run(['true'])"
+
+    def test_a_failing_file_in_the_effects_folder_fails_the_tests_stage(self):
+        self.small_suite("pass")
+        self.add("with_effects", "test_bad.py", self.case(self.FAILING))
+        done = self.run_check()
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn("tests: failed", done.stdout)
+        self.assertIn("check: failed: tests", done.stdout)
+
+    def test_an_effects_folder_with_no_tests_fails_the_tests_stage_naming_it(self):
+        self.small_suite("pass")
+        (self.copy / "tests" / "with_effects" / "test_effects_placeholder.py").unlink()
+        done = self.run_check()
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn("check: failed: tests", done.stdout)
+        self.assertIn("tests/with_effects has no tests", done.stdout)
+
+    def test_a_failing_by_value_file_fails_even_when_the_effects_folder_passes(self):
+        """Regression: green on the base's `all.sh`, which already failed on a failing by-value file."""
+        self.small_suite("pass")
+        self.add("by_value", "test_bad.py", self.case(self.FAILING))
+        done = self.run_check()
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn("check: failed: tests", done.stdout)
+
+    def test_a_file_that_fails_to_import_fails_the_tests_stage_by_name(self):
+        """Regression: green on the base, where `unittest discover` also failed an import error by name."""
+        self.small_suite("pass")
+        self.add("by_value", "test_broken.py", "import a_module_that_is_not_there\n")
+        done = self.run_check()
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn("check: failed: tests", done.stdout)
+        self.assertIn("tests/by_value/test_broken.py", done.stdout)
+
+    def test_two_files_of_one_name_in_the_two_folders_fail_the_run(self):
+        self.small_suite("pass")
+        self.add("by_value", "test_same.py", self.case("pass"))
+        self.add("with_effects", "test_same.py", self.case("pass"))
+        done = self.run_check()
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn("test_same.py is in both folders", done.stdout)
+
+    def test_a_by_value_file_may_import_its_fixtures_and_the_package_by_plain_name(self):
+        """Regression: green on the base, where plain `unittest discover` imported the same names."""
+        self.small_suite("pass")
+        self.add("by_value", "sample_fixtures.py", "VALUE = 1\n")
+        self.add("by_value", "test_uses_both.py", self.case("self.assertEqual(sample_fixtures.VALUE, 1)", "import sample_fixtures\nimport fell.core\n"))
+        done = self.run_check()
+        self.assertEqual(done.returncode, 0, done.stdout)
+
+    def test_a_by_value_file_cannot_import_a_file_of_the_effects_folder_by_plain_name(self):
+        """Pins that the effects folder is not on the path while by-value files load; green on the base for the
+        other reason that its stage never looked at that folder."""
+        self.small_suite("pass")
+        self.add("by_value", "test_reaches.py", self.case("pass", "import test_effects_placeholder\n"))
+        done = self.run_check()
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn("tests/by_value/test_reaches.py", done.stdout)
+
+    def test_a_by_value_file_that_imports_the_effects_folder_as_a_namespace_package_still_resolves(self):
+        """Known gap, pinned: the runner keeps the effects folder off `sys.path` for plain names only,
+        so `tests.with_effects.<file>` resolves from the repository root. The hook still judges what runs."""
+        self.small_suite("pass")
+        self.add("by_value", "test_namespace.py", self.case("pass", "import tests.with_effects.test_effects_placeholder\n"))
+        done = self.run_check()
+        self.assertEqual(done.returncode, 0, done.stdout)
+
+    def test_a_by_value_test_that_starts_a_process_fails_the_stage_naming_file_test_and_event(self):
+        self.small_suite("pass")
+        self.add("by_value", "test_starts.py", self.case(self.STARTS_A_PROCESS, "import subprocess\n"))
+        done = self.run_check()
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn("check: failed: tests", done.stdout)
+        self.assertRegex(
+            done.stdout,
+            r"tests/by_value/test_starts\.py: test_starts\.T\.test_it\b.*: subprocess\.Popen: a test with this effect goes in tests/with_effects/",
+        )
+
+    def test_a_test_that_swallows_the_refusal_still_fails_the_run(self):
+        self.small_suite("pass")
+        body = "try:\n            subprocess.run(['true'])\n        except BaseException:\n            pass"
+        self.add("by_value", "test_swallows.py", self.case(body, "import subprocess\n"))
+        done = self.run_check()
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn("check: failed: tests", done.stdout)
+        self.assertRegex(done.stdout, r"tests/by_value/test_swallows\.py: test_swallows\.T\.test_it\b.*: subprocess\.Popen")
+
+    def test_the_hook_acts_only_in_the_by_value_phase(self):
+        """Green on the base, which never ran the effects folder; it is red on a runner that leaves the hook
+        on for every file."""
+        self.small_suite("pass")
+        self.add("with_effects", "test_starts.py", self.case(self.STARTS_A_PROCESS, "import subprocess\n"))
+        done = self.run_check()
+        self.assertEqual(done.returncode, 0, done.stdout)
+        self.assertNotIn("goes in tests/with_effects/", done.stdout)
+
+    def test_an_effect_outside_a_test_is_named_as_such(self):
+        self.small_suite("pass")
+        source = (
+            "import subprocess\nimport unittest\n\n\n"
+            "class First(unittest.TestCase):\n    def test_first(self):\n        pass\n\n\n"
+            "class Second(unittest.TestCase):\n    @classmethod\n    def setUpClass(cls):\n"
+            "        subprocess.run(['true'])\n\n    def test_second(self):\n        pass\n"
+        )
+        self.add("by_value", "test_outside.py", source)
+        done = self.run_check()
+        self.assertEqual(done.returncode, 1, done.stdout)
+        refusals = [line for line in done.stdout.splitlines() if line.startswith("tests/") and "goes in tests/with_effects/" in line]
+        self.assertEqual(len(refusals), 1, refusals)
+        self.assertIn("tests/by_value/test_outside.py", refusals[0])
+        self.assertIn("subprocess.Popen", refusals[0])
+        self.assertIn("(outside a test)", refusals[0])
+        self.assertNotIn("test_first", refusals[0])
+
+    def test_the_known_gaps_pass_the_stage(self):
+        """Pins what the hook does not see: each of these raises no audit event, so a by-value file
+        with them passes. The runner's docstring lists the same gaps."""
+        source = (
+            "import faulthandler, importlib, os, select, signal, sys, threading, unittest\n"
+            "from pathlib import Path\n\n\n"
+            "class Gaps(unittest.TestCase):\n"
+            "    def test_a_faulthandler_timer(self):\n"
+            "        faulthandler.dump_traceback_later(600)\n        faulthandler.cancel_dump_traceback_later()\n\n"
+            "    def test_a_pipe_written_then_read(self):\n"
+            "        read, write = os.pipe()\n        os.write(write, b'x')\n"
+            "        self.assertEqual(os.read(read, 1), b'x')\n        os.close(read)\n        os.close(write)\n\n"
+            "    def test_an_import_alone(self):\n        importlib.import_module('werkzeug.serving')\n\n"
+            "    def test_waits_with_a_timeout(self):\n"
+            "        threading.Event().wait(0.01)\n        select.select([], [], [], 0.01)\n\n"
+            "    def test_a_lock_with_a_timeout(self):\n"
+            "        lock = threading.Lock()\n        lock.acquire()\n        self.assertFalse(lock.acquire(timeout=0.01))\n\n"
+            "    def test_signal_timers(self):\n"
+            "        signal.setitimer(signal.ITIMER_REAL, 600)\n        signal.setitimer(signal.ITIMER_REAL, 0)\n"
+            "        signal.alarm(600)\n        signal.alarm(0)\n\n"
+            "    def test_a_file_written_outside_a_temporary_folder(self):\n"
+            "        path = Path(__file__).with_name('written_here.txt')\n        path.write_text('x')\n        path.unlink()\n\n"
+            "    def test_a_sleep_on_3_12_raises_no_event(self):\n"
+            "        if sys.version_info[:2] != (3, 12):\n            self.skipTest('3.13 and later raise time.sleep')\n"
+            "        import time\n        time.sleep(0)\n\n"
+            "    def test_a_multiprocessing_spawn_on_3_12_and_3_13_raises_no_event(self):\n"
+            "        if sys.version_info[:2] >= (3, 14):\n            self.skipTest('3.14 raises _posixsubprocess.fork_exec')\n"
+            "        import multiprocessing\n        process = multiprocessing.get_context('spawn').Process(target=int)\n"
+            "        process.start()\n        process.join()\n"
+        )
+        self.small_suite("pass")
+        self.add("by_value", "test_gaps.py", source)
+        done = self.run_check()
+        self.assertEqual(done.returncode, 0, done.stdout)
+        self.assertNotIn("goes in tests/with_effects/", done.stdout)
 
 
 class TheRequirementsFileIsPinnedWithHashes(unittest.TestCase):

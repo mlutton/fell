@@ -8,8 +8,8 @@
 #            imports, and every import written inside a function resolves
 #   core     tests/by_value/test_the_core_has_no_effects.py alone (the shared check; fell's data
 #            is tests/by_value/core_check_data.json: root, core folder, core modules, allowed names)
-#   tests    python3 -m unittest discover -s tests/by_value (the whole suite; it runs the two
-#            above again, which is accepted)
+#   tests    python3 checks/run_tests.py (the whole suite: tests/by_value, which may start no process,
+#            socket or thread, then tests/with_effects; it runs the two above again, which is accepted)
 #   tests on X.Y   the same whole suite once more for each other version in checks/python-versions
 # Each prints "<stage>: passed" or "<stage>: failed" (a failed stage's own output goes to
 # standard error), then a last line "check: passed" or "check: failed: <stage>".
@@ -159,7 +159,7 @@ stage() {
     shift
     (
         ulimit -f "$FILE_BLOCKS" && ulimit -v "$ADDRESS_KB" || exit 125
-        exec timeout "$BUDGET_SECONDS" "$PYTHON" -m unittest "$@"
+        exec timeout "$BUDGET_SECONDS" "$PYTHON" "$@"
     ) >"$output" 2>&1
     code=$?
     ran=$(sed -n 's/^Ran \([0-9][0-9]*\) tests\{0,1\} in .*/\1/p' "$output" | tail -n 1)
@@ -179,12 +179,12 @@ stage() {
     exit 1
 }
 
-stage imports discover -s tests/by_value -p test_every_import_resolves.py
-stage core discover -s tests/by_value -p test_the_core_has_no_effects.py
-stage tests discover -s tests/by_value
+stage imports -m unittest discover -s tests/by_value -p test_every_import_resolves.py
+stage core -m unittest discover -s tests/by_value -p test_the_core_has_no_effects.py
+stage tests checks/run_tests.py
 for other in $others; do
     PYTHON=${other#*=}
-    stage "tests on ${other%%=*}" discover -s tests/by_value
+    stage "tests on ${other%%=*}" checks/run_tests.py
 done
 if [ "${FELL_CHECK_ONE_PYTHON:-}" = 1 ]; then
     echo "other listed versions: not run (FELL_CHECK_ONE_PYTHON=1)"

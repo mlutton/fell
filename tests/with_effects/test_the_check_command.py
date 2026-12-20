@@ -406,6 +406,32 @@ class CheckCommand(unittest.TestCase):
         self.assertEqual(done.returncode, 1, done.stdout)
         self.assertIn("check: failed: tests", done.stdout)
 
+    def test_a_class_and_a_module_are_torn_down_once_each_across_files(self):
+        """`unittest discover` tears a class and a module down once; run per file on one result, a file's
+        last class and module were torn down a second time at the next file's first test."""
+        self.small_suite("pass")
+        source = (
+            "import unittest\n\nTORN = []\n\n\ndef tearDownModule():\n    assert not TORN\n    TORN.append(1)\n\n\n"
+            "class T(unittest.TestCase):\n    torn = False\n\n    def test_it(self):\n        pass\n\n"
+            "    @classmethod\n    def tearDownClass(cls):\n        assert not cls.torn\n        cls.torn = True\n"
+        )
+        for name in ("test_a.py", "test_b.py"):
+            self.add("by_value", name, source)
+        done = self.run_check()
+        self.assertEqual(done.returncode, 0, done.stdout)
+
+    def test_a_filter_a_module_sets_at_import_does_not_beat_the_one_the_run_sets(self):
+        """`python -m unittest` sets its warnings filter after the files are imported, so a module's own
+        `simplefilter("error")` at import does not make a warning in a test an error there."""
+        self.small_suite("pass")
+        source = (
+            "import unittest\nimport warnings\n\nwarnings.simplefilter('error')\n\n\n"
+            "class T(unittest.TestCase):\n    def test_it(self):\n        warnings.warn('old', DeprecationWarning)\n"
+        )
+        self.add("by_value", "test_filter.py", source)
+        done = self.run_check()
+        self.assertEqual(done.returncode, 0, done.stdout)
+
     def test_a_package_named_like_the_cache_folder_fails_the_runner_naming_it(self):
         """`unittest discover` imports `tests/by_value/__pycache__/__init__.py` as a package and runs its
         tests (the `imports` stage does too, unhooked, so the runner is run on its own here)."""

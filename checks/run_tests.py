@@ -27,6 +27,8 @@ Known gaps, each pinned by a test that shows it passes:
   `os.killpg`, `signal.pthread_kill`);
 - `import tests.with_effects.<file>` by a by-value file resolves as a namespace package from the
   repository root (the runner keeps the effects folder off the path for plain names only);
+- an effect in a class's `tearDownClass` or a module's `tearDownModule` runs when the next class or
+  module starts, so the line names the file then running;
 - on Python 3.12 a sleep raises no event, and a `multiprocessing` `spawn` raises none on 3.12 and
   3.13 (on 3.14 only `_posixsubprocess.fork_exec`).
 
@@ -134,6 +136,18 @@ class ImportFailure(unittest.TestCase):
         raise self.error
 
 
+class FileSuite(unittest.TestSuite):
+    """One file's tests; it tells the guard which file is running."""
+
+    def __init__(self, tests, guard, path):
+        super().__init__(tests)
+        self.guard, self.path = guard, path
+
+    def run(self, result, debug=False):
+        self.guard.path = self.path
+        return super().run(result, debug)
+
+
 def test_files(folder):
     return sorted((ROOT / folder).glob("test_*.py"))
 
@@ -234,17 +248,19 @@ def main():
     started = time.perf_counter()
     unittest.registerResult(result)
     result.startTestRun()
-    with warnings.catch_warnings():
-        if not sys.warnoptions:
-            warnings.simplefilter("default")  # what `python -m unittest` sets, so a test's warning shows as it does there
-        for folder, phase in zip(FOLDERS, (BY_VALUE, WITH_EFFECTS)):
-            guard.phase = phase
-            for path in test_files(folder):
-                guard.path = path.relative_to(ROOT).as_posix()
-                guard.test = None
-                load(path).run(result)
-            guard.test = None
-        guard.phase = None
+    for folder, phase in zip(FOLDERS, (BY_VALUE, WITH_EFFECTS)):
+        guard.phase = phase
+        suites = []
+        for path in test_files(folder):  # load every file first, as `discover` does, then run the folder as one suite
+            name = path.relative_to(ROOT).as_posix()
+            guard.path, guard.test = name, None
+            suites.append(FileSuite([load(path)], guard, name))
+        with warnings.catch_warnings():
+            if not sys.warnoptions:
+                warnings.simplefilter("default")  # set after the imports, as `python -m unittest` does
+            unittest.TestSuite(suites)(result)
+        guard.test = None
+    guard.phase = None
     result.stopTestRun()
     elapsed = time.perf_counter() - started
     result.printErrors()

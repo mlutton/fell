@@ -435,6 +435,24 @@ class CheckCommand(unittest.TestCase):
         done = self.run_check()
         self.assertEqual(done.returncode, 0, done.stdout)
 
+    def test_an_effect_in_the_last_by_value_teardown_is_refused(self):
+        """The last by-value class and module are torn down when the by-value folder ends, still in the
+        by-value phase; an effect there is refused, naming the file and `(outside a test)`."""
+        self.small_suite("pass")
+        source = (
+            "import socket\nimport time\nimport unittest\n\n\ndef tearDownModule():\n    socket.socket().close()\n\n\n"
+            "class T(unittest.TestCase):\n    def test_it(self):\n        pass\n\n"
+            "    @classmethod\n    def tearDownClass(cls):\n        time.sleep(0.01)\n"
+        )
+        self.add("by_value", "test_zz_last.py", source)
+        done = self.run_check()
+        self.assertEqual(done.returncode, 1, done.stdout)
+        refusals = [line for line in done.stdout.splitlines() if line.startswith("tests/") and "goes in tests/with_effects/" in line]
+        self.assertEqual(len(refusals), 2, refusals)
+        for line in refusals:
+            self.assertIn("tests/by_value/test_zz_last.py: (outside a test)", line)
+        self.assertEqual(sorted(line.split(": ")[2] for line in refusals), ["socket.__new__", "time.sleep"])
+
     def test_a_filter_a_module_sets_at_import_does_not_beat_the_one_the_run_sets(self):
         """`python -m unittest` sets its warnings filter after the files are imported, so a module's own
         `simplefilter("error")` at import does not make a warning in a test an error there."""

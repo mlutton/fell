@@ -357,6 +357,21 @@ class CheckCommand(unittest.TestCase):
         done = self.run_check()
         self.assertEqual(done.returncode, 0, done.stdout)
 
+    def test_a_test_file_the_runner_does_not_load_fails_the_run_naming_it(self):
+        """The base's `unittest discover` ran `test*.py` files in a sub-package and files named `testX.py`;
+        the runner loads only `tests/<folder>/test_*.py`, so each other form fails the run."""
+        self.small_suite("pass")
+        (self.copy / "tests" / "by_value" / "sub").mkdir()
+        self.add("by_value", "sub/__init__.py", "")
+        self.add("by_value", "sub/test_deep.py", self.case(self.FAILING))
+        self.add("by_value", "testshort.py", self.case(self.FAILING))
+        (self.copy / "tests" / "third").mkdir()
+        self.add("third", "test_elsewhere.py", self.case(self.FAILING))
+        done = self.run_check()
+        self.assertEqual(done.returncode, 1, done.stdout)
+        for name in ("tests/by_value/sub/test_deep.py", "tests/by_value/testshort.py", "tests/third/test_elsewhere.py"):
+            self.assertIn(f"{name} is not loaded", done.stdout)
+
     def test_a_by_value_test_that_starts_a_process_fails_the_stage_naming_file_test_and_event(self):
         self.small_suite("pass")
         self.add("by_value", "test_starts.py", self.case(self.STARTS_A_PROCESS, "import subprocess\n"))
@@ -424,6 +439,10 @@ class CheckCommand(unittest.TestCase):
             "    def test_signal_timers(self):\n"
             "        signal.setitimer(signal.ITIMER_REAL, 600)\n        signal.setitimer(signal.ITIMER_REAL, 0)\n"
             "        signal.alarm(600)\n        signal.alarm(0)\n\n"
+            "    def test_a_signal_to_its_own_process(self):\n"
+            "        seen = []\n        previous = signal.signal(signal.SIGUSR1, lambda number, frame: seen.append(number))\n"
+            "        self.addCleanup(signal.signal, signal.SIGUSR1, previous)\n"
+            "        signal.raise_signal(signal.SIGUSR1)\n        self.assertEqual(seen, [signal.SIGUSR1])\n\n"
             "    def test_a_file_written_outside_a_temporary_folder(self):\n"
             "        path = Path(__file__).with_name('written_here.txt')\n        path.write_text('x')\n        path.unlink()\n\n"
             "    def test_a_sleep_on_3_12_raises_no_event(self):\n"

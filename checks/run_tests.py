@@ -22,18 +22,22 @@ Known gaps, each pinned by a test that shows it passes:
 - waits with a timeout (`threading.Event().wait(0.01)`, `select.select`, `Lock.acquire(timeout=...)`):
   no event, so a by-value test that waits costs wall time unseen; the stage's `timeout` is the only
   bound;
-- `signal.alarm` and `signal.setitimer`: no event;
+- `signal.alarm`, `signal.setitimer` and `signal.raise_signal` (a signal to the test's own process):
+  no event; the hook refuses only a signal sent to another process or thread (`os.kill`,
+  `os.killpg`, `signal.pthread_kill`);
 - `import tests.with_effects.<file>` by a by-value file resolves as a namespace package from the
   repository root (the runner keeps the effects folder off the path for plain names only);
 - on Python 3.12 a sleep raises no event, and a `multiprocessing` `spawn` raises none on 3.12 and
   3.13 (on 3.14 only `_posixsubprocess.fork_exec`).
 
-What holds a merge: a by-value test that starts a process, socket or thread, sleeps or signals; a
+What holds a merge: a by-value test that starts a process, socket or thread, sleeps or signals
+another process or thread; a
 refused event that does not fail the run; a moved file that by-value tests still import.
 
 The run prints one `Ran N tests in X s` and `OK` or `FAILED`, and exits 0 or 1, as unittest does, so
 `checks/all.sh` reads it the same way. Two files of one name in the two folders, a folder with no
-tests and a file that fails to import (never a skip) fail the run.
+tests, a `test*.py` file under `tests/` that is not loaded (one in a sub-package or a third folder,
+which `unittest discover` would have run) and a file that fails to import (never a skip) fail the run.
 
 Exit codes: 0 every test passed and nothing was refused; 1 a test failed, an effect was refused, or
 the layout is wrong.
@@ -150,6 +154,10 @@ def load(path):
 
 def layout_errors():
     errors, names = [], {}
+    loaded = {path for folder in FOLDERS for path in test_files(folder)}
+    for path in sorted((ROOT / "tests").rglob("test*.py")):
+        if path not in loaded:
+            errors.append(f"{path.relative_to(ROOT).as_posix()} is not loaded: a test file is tests/by_value/test_*.py or tests/with_effects/test_*.py")
     for folder in FOLDERS:
         files = test_files(folder)
         if not files:

@@ -27,6 +27,8 @@ Known gaps, each pinned by a test that shows it passes:
   `os.killpg`, `signal.pthread_kill`);
 - `import tests.with_effects.<file>` by a by-value file resolves as a namespace package from the
   repository root (the runner keeps the effects folder off the path for plain names only);
+- a process started at interpreter exit (`atexit.register`) or by a finalizer (`__del__`) runs after the
+  test, outside the by-value phase: no refusal, and it holds a merge all the same;
 - an effect in a class's `tearDownClass` or a module's `tearDownModule` runs when the next class or
   module starts, so the line names the file then running;
 - on Python 3.12 a sleep raises no event, and a `multiprocessing` `spawn` raises none on 3.12 and
@@ -137,14 +139,18 @@ class ImportFailure(unittest.TestCase):
 
 
 class FileSuite(unittest.TestSuite):
-    """One file's tests; it tells the guard which file is running."""
+    """One file's tests. Before it runs it tells the guard its phase and its path; a file of the
+    effects folder is loaded, with all the others of that folder, by `load_first` at that moment."""
 
-    def __init__(self, tests, guard, path):
-        super().__init__(tests)
-        self.guard, self.path = guard, path
+    def __init__(self, guard, name, phase, load_first=None):
+        super().__init__()
+        self.guard, self.name, self.phase, self.load_first = guard, name, phase, load_first
 
     def run(self, result, debug=False):
-        self.guard.path = self.path
+        self.guard.phase = self.phase
+        if self.load_first:
+            self.load_first()
+        self.guard.path = self.name
         return super().run(result, debug)
 
 
@@ -248,18 +254,32 @@ def main():
     started = time.perf_counter()
     unittest.registerResult(result)
     result.startTestRun()
-    for folder, phase in zip(FOLDERS, (BY_VALUE, WITH_EFFECTS)):
-        guard.phase = phase
-        suites = []
-        for path in test_files(folder):  # load every file first, as `discover` does, then run the folder as one suite
-            name = path.relative_to(ROOT).as_posix()
-            guard.path, guard.test = name, None
-            suites.append(FileSuite([load(path)], guard, name))
-        with warnings.catch_warnings():
-            if not sys.warnoptions:
-                warnings.simplefilter("default")  # set after the imports, as `python -m unittest` does
-            unittest.TestSuite(suites)(result)
-        guard.test = None
+    by_value = [(path, FileSuite(guard, path.relative_to(ROOT).as_posix(), BY_VALUE)) for path in test_files(FOLDERS[0])]
+    effects = [(path, FileSuite(guard, path.relative_to(ROOT).as_posix(), WITH_EFFECTS)) for path in test_files(FOLDERS[1])]
+
+    def default_warnings():
+        if not sys.warnoptions:
+            warnings.simplefilter("default")  # set after the imports, as `python -m unittest` does
+
+    def load_effects():
+        """Load every effects file at the start of the effects phase, so the effects folder is on no path
+        and its imports run in no by-value phase while by-value tests run."""
+        for path, suite in effects:
+            suite.load_first = None
+            guard.path, guard.test = suite.name, None
+            suite.addTest(load(path))
+        default_warnings()
+
+    if effects:
+        effects[0][1].load_first = load_effects
+    guard.phase = BY_VALUE
+    for path, suite in by_value:  # every by-value file is loaded first, as `discover` does
+        guard.path, guard.test = suite.name, None
+        suite.addTest(load(path))
+    with warnings.catch_warnings():
+        default_warnings()
+        unittest.TestSuite([suite for _, suite in by_value + effects])(result)
+    guard.test = None
     guard.phase = None
     result.stopTestRun()
     elapsed = time.perf_counter() - started

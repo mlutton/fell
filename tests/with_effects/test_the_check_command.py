@@ -420,6 +420,21 @@ class CheckCommand(unittest.TestCase):
         done = self.run_check()
         self.assertEqual(done.returncode, 0, done.stdout)
 
+    def test_the_last_by_value_class_and_module_are_torn_down_once_before_the_effects_folder_runs(self):
+        """Run as two top-level suites on one result, the last by-value class and module were torn down a
+        second time at the first effects test; `unittest discover` tears each down once."""
+        self.small_suite("pass")
+        (self.copy / "tests" / "with_effects" / "test_effects_placeholder.py").unlink()
+        source = (
+            "import unittest\n\nTORN = []\n\n\ndef tearDownModule():\n    assert not TORN\n    TORN.append(1)\n\n\n"
+            "class T(unittest.TestCase):\n    torn = False\n\n    def test_it(self):\n        pass\n\n"
+            "    @classmethod\n    def tearDownClass(cls):\n        assert not cls.torn\n        cls.torn = True\n"
+        )
+        self.add("by_value", "test_zz_last.py", source)
+        self.add("with_effects", "test_first.py", self.case("pass"))
+        done = self.run_check()
+        self.assertEqual(done.returncode, 0, done.stdout)
+
     def test_a_filter_a_module_sets_at_import_does_not_beat_the_one_the_run_sets(self):
         """`python -m unittest` sets its warnings filter after the files are imported, so a module's own
         `simplefilter("error")` at import does not make a warning in a test an error there."""
@@ -429,6 +444,7 @@ class CheckCommand(unittest.TestCase):
             "class T(unittest.TestCase):\n    def test_it(self):\n        warnings.warn('old', DeprecationWarning)\n"
         )
         self.add("by_value", "test_filter.py", source)
+        self.add("with_effects", "test_filter_effects.py", source)
         done = self.run_check()
         self.assertEqual(done.returncode, 0, done.stdout)
 
@@ -518,6 +534,8 @@ class CheckCommand(unittest.TestCase):
             "        signal.raise_signal(signal.SIGUSR1)\n        self.assertEqual(seen, [signal.SIGUSR1])\n\n"
             "    def test_a_file_written_outside_a_temporary_folder(self):\n"
             "        path = Path(__file__).with_name('written_here.txt')\n        path.write_text('x')\n        path.unlink()\n\n"
+            "    def test_a_process_registered_to_start_at_exit(self):\n"
+            "        import atexit, subprocess\n        atexit.register(subprocess.run, ['true'])\n\n"
             "    def test_a_sleep_on_3_12_raises_no_event(self):\n"
             "        if sys.version_info[:2] != (3, 12):\n            self.skipTest('3.13 and later raise time.sleep')\n"
             "        import time\n        time.sleep(0)\n\n"

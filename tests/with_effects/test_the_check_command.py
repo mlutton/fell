@@ -36,6 +36,7 @@ while [ "$#" -gt 0 ]; do
 done
 case "$sub" in
 venv)
+    echo "$python" >> "$UV_STAND_IN_LOG.venv"
     mkdir -p "$last/bin"
     printf '#!/bin/sh\nSTAND_IN_ENVIRONMENT=%s exec "%s" "$@"\n' "$last" "$python" > "$last/bin/python"
     chmod +x "$last/bin/python"
@@ -270,7 +271,7 @@ class CheckCommand(unittest.TestCase):
         done = self.run_check()
         self.assertEqual(done.returncode, 0, done.stdout)
         self.assertFalse(self.uv_log.exists())
-        self.assertIn("other listed versions: not run (FELL_CHECK_ONE_PYTHON=1)", done.stdout)
+        self.assertNotIn("other listed versions", done.stdout)
 
     def test_a_stage_that_runs_no_tests_still_fails_by_name(self):
         tests = self.copy / "tests" / "by_value"
@@ -287,6 +288,76 @@ class CheckCommand(unittest.TestCase):
     def case(self, body, imports="", setup=""):
         """A test file with one test whose body is `body`."""
         return f"import unittest\n{imports}\n\n\nclass T(unittest.TestCase):\n{setup}    def test_it(self):\n        {body}\n"
+
+    BUSY_WAIT = "import time\nend = time.process_time() + 3.2\nwhile time.process_time() < end:\n    pass\n"
+
+    def test_the_check_prints_a_time_line_for_each_test_file(self):
+        self.small_suite("pass")
+        done = self.run_check()
+        self.assertEqual(done.returncode, 0, done.stdout)
+        lines = [line for line in done.stdout.splitlines() if line.startswith("time: ")]
+        files = sorted(path.relative_to(self.copy).as_posix() for path in (self.copy / "tests").glob("*/test_*.py"))
+        self.assertEqual(len(lines), len(files), done.stdout)
+        for line in lines:
+            self.assertRegex(line, r"^time: tests/(by_value|with_effects)/test_[a-z_]+\.py [0-9]+\.[0-9]{2} s$")
+        self.assertEqual([line.split()[1] for line in lines], files)
+
+    def test_a_by_value_file_over_three_cpu_seconds_fails_the_tests_stage_by_name(self):
+        self.small_suite("pass")
+        self.add("by_value", "test_busy.py", f"import unittest\n{self.BUSY_WAIT}\n\nclass T(unittest.TestCase):\n    def test_it(self):\n        pass\n")
+        done = self.run_check()
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn("check: failed: tests", done.stdout)
+        slow = [line for line in done.stdout.splitlines() if line.startswith("slow: ")]
+        self.assertEqual(len(slow), 1, done.stdout)
+        self.assertIn("tests/by_value/test_busy.py took ", slow[0])
+        self.assertIn("the limit is 3.0 s", slow[0])
+        self.assertTrue(any(line.startswith("time: tests/by_value/test_busy.py ") for line in done.stdout.splitlines()))
+
+    def test_an_effects_file_busy_in_a_child_passes_and_its_time_counts_the_child(self):
+        self.small_suite("pass")
+        source = self.case(
+            f"subprocess.run([sys.executable, '-c', {self.BUSY_WAIT!r}], check=True)", imports="import subprocess\nimport sys",
+        )
+        self.add("with_effects", "test_child_busy.py", source)
+        done = self.run_check()
+        self.assertEqual(done.returncode, 0, done.stdout)
+        line = next((l for l in done.stdout.splitlines() if l.startswith("time: tests/with_effects/test_child_busy.py ")), None)
+        self.assertIsNotNone(line, done.stdout)
+        self.assertGreaterEqual(float(line.split()[2]), 3.0, line)
+
+    def test_the_teardown_time_of_the_last_file_of_a_folder_counts_against_that_file(self):
+        """Red on a runner that charges only a file's own run: the last module's teardown runs after it.
+        The copy's by-value limit is lowered to 0.3 s, so the teardown need not burn 3 s."""
+        self.small_suite("pass")
+        runner = self.copy / "checks" / "run_tests.py"
+        text = runner.read_text()
+        self.assertIn('"tests/by_value": 3.0', text)
+        runner.write_text(text.replace('"tests/by_value": 3.0', '"tests/by_value": 0.3'))
+        wait = self.BUSY_WAIT.replace("3.2", "0.6").replace("\n", "\n    ")
+        source = (
+            f"import unittest\n\n\ndef tearDownModule():\n    {wait}\n\n"
+            "class T(unittest.TestCase):\n    def test_it(self):\n        pass\n"
+        )
+        self.add("by_value", "test_zz_last.py", source)
+        done = self.run_check()
+        self.assertEqual(done.returncode, 1, done.stdout)
+        slow = [line for line in done.stdout.splitlines() if line.startswith("slow: ")]
+        self.assertEqual(len(slow), 1, done.stdout)
+        self.assertIn("tests/by_value/test_zz_last.py took ", slow[0])
+
+    def test_a_bare_python_name_is_resolved_to_its_full_path_for_the_first_environment(self):
+        """The first pass runs on the interpreter `$PYTHON` names, not on what `uv` finds for a word.
+        Red on the base, which passes the bare name on to `uv venv --python`."""
+        self.small_suite("pass")
+        folder = Path(self.tmp.name) / "named python"
+        folder.mkdir()
+        (folder / "fellpython").write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
+        (folder / "fellpython").chmod(0o755)
+        done = self.run_check(one_python=False, python="fellpython", path=str(folder) + os.pathsep + os.environ["PATH"])
+        self.assertEqual(done.returncode, 0, done.stdout)
+        recorded = Path(str(self.uv_log) + ".venv").read_text().splitlines()
+        self.assertEqual(recorded, [str(folder / "fellpython")])
 
     FAILING = "self.fail('no')"
     STARTS_A_PROCESS = "subprocess.run(['true'])"
@@ -448,9 +519,7 @@ class CheckCommand(unittest.TestCase):
         done = self.run_check()
         self.assertEqual(done.returncode, 1, done.stdout)
         refusals = [line for line in done.stdout.splitlines() if line.startswith("tests/") and "goes in tests/with_effects/" in line]
-        seen = sorted(line.split(": ")[2] for line in refusals)
-        # time.sleep raises no audit event on 3.12 (a written gap)
-        self.assertEqual(seen, ["socket.__new__"] if sys.version_info[:2] == (3, 12) else ["socket.__new__", "time.sleep"], refusals)
+        self.assertEqual(sorted(line.split(": ")[2] for line in refusals), ["socket.__new__", "time.sleep"], refusals)
         for line in refusals:
             self.assertIn("tests/by_value/test_zz_last.py: (outside a test)", line)
 
@@ -554,14 +623,7 @@ class CheckCommand(unittest.TestCase):
             "    def test_a_file_written_outside_a_temporary_folder(self):\n"
             "        path = Path(__file__).with_name('written_here.txt')\n        path.write_text('x')\n        path.unlink()\n\n"
             "    def test_a_process_registered_to_start_at_exit(self):\n"
-            "        import atexit, subprocess\n        atexit.register(subprocess.run, ['true'])\n\n"
-            "    def test_a_sleep_on_3_12_raises_no_event(self):\n"
-            "        if sys.version_info[:2] != (3, 12):\n            self.skipTest('3.13 and later raise time.sleep')\n"
-            "        import time\n        time.sleep(0)\n\n"
-            "    def test_a_multiprocessing_spawn_on_3_12_and_3_13_raises_no_event(self):\n"
-            "        if sys.version_info[:2] >= (3, 14):\n            self.skipTest('3.14 raises _posixsubprocess.fork_exec')\n"
-            "        import multiprocessing\n        process = multiprocessing.get_context('spawn').Process(target=int)\n"
-            "        process.start()\n        process.join()\n"
+            "        import atexit, subprocess\n        atexit.register(subprocess.run, ['true'])\n"
         )
         self.small_suite("pass")
         self.add("by_value", "test_gaps.py", source)
@@ -627,8 +689,8 @@ class OnePlaceNamesTheVersions(unittest.TestCase):
         self.assertIn(f'requires-python = ">={floor}"', (ROOT / "pyproject.toml").read_text())
         script = (ROOT / "checks" / "all.sh").read_text()
         self.assertIn(f"sys.version_info >= ({floor.replace('.', ', ')})", script)
-        stated = ", ".join(self.versions[:-1]) + " and " + self.versions[-1]
-        self.assertIn(stated, (ROOT / "README.md").read_text())
+        stated = re.findall(r"Python (\d+\.\d+) or later", (ROOT / "README.md").read_text())
+        self.assertEqual(stated, [floor])
 
 
 if __name__ == "__main__":

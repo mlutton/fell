@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "fell"
 version = "0.0.0"
 description = "Early; nothing is stable. Not published."
-requires-python = ">=3.12"
+requires-python = ">=3.14"
 dependencies = ["flask>=3.1.3,<4"]
 
 [tool.setuptools]

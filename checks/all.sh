@@ -8,15 +8,19 @@
 #            imports, and every import written inside a function resolves
 #   core     tests/by_value/test_the_core_has_no_effects.py alone (the shared check; fell's data
 #            is tests/by_value/core_check_data.json: root, core folder, core modules, allowed names)
-#   tests    python3 checks/run_tests.py (the whole suite: tests/by_value, which may start no process,
+#   tests    $PYTHON checks/run_tests.py (the whole suite: tests/by_value, which may start no process,
 #            socket or thread, then tests/with_effects; it runs the two above again, which is accepted)
 #   tests on X.Y   the same whole suite once more for each other version in checks/python-versions
+#            (the file lists one version today, so there is none)
 # Each prints "<stage>: passed" or "<stage>: failed" (a failed stage's own output goes to
-# standard error), then a last line "check: passed" or "check: failed: <stage>".
+# standard error), then a last line "check: passed" or "check: failed: <stage>". After a tests
+# stage, passed or failed, it prints the runner's "time: <path> <seconds> s" lines (CPU seconds a file
+# took; a file over its limit fails the stage with a "slow:" line).
 # Each runs in a subshell under `ulimit -f 200000` and `ulimit -v 4000000`, and under `timeout`.
 #
-# checks/python-versions names the supported versions, one X.Y a line; the hosted workflow reads
-# the same file and runs one job per version. A listed version's interpreter is pythonX.Y on PATH,
+# checks/python-versions names the supported versions, one X.Y a line (3.14 only); the hosted workflow
+# reads the same file and runs one job per version. The first pass runs on the interpreter $PYTHON
+# names (python3 when unset), resolved once to its full path. A listed version's interpreter is pythonX.Y on PATH,
 # else what `uv python find` finds installed (nothing is downloaded). Every one is looked for
 # before the first stage; one that is missing ends the check with exit 2, never a skip.
 #
@@ -28,7 +32,7 @@
 # machine needs the network once; a later run on a machine with uv's cache does not.
 # FELL_CHECK_ONE_PYTHON=1 (the hosted job, one per version, which installs the same file with
 # pip first) makes no environment and needs no uv: it runs only $PYTHON, which must import flask,
-# and whose version must be in the file; a line says the other versions were not run.
+# and whose version must be in the file; when the file lists another version, a line says it was not run.
 #
 # Needs every listed Python (PYTHON overrides python3 for the first pass), sh and coreutils, and
 # uv (except with FELL_CHECK_ONE_PYTHON=1).
@@ -41,7 +45,7 @@
 # Exit codes:
 #   0  every stage passed
 #   1  a stage failed (the last line names it)
-#   2  the check could not run (a limit cannot be set, Python is under 3.12, no timeout, no uv, no
+#   2  the check could not run (a limit cannot be set, Python is under 3.14, no timeout, no uv, no
 #      version list, a listed Python is missing, Flask could not be installed, or in one-version
 #      mode $PYTHON is not listed or has no Flask); one line says why
 #   3  an argument was given
@@ -59,8 +63,13 @@ PYTHON=${PYTHON:-python3}
 root=$(cd "$(dirname "$0")/.." && pwd) || { echo "check: could not run: cannot find the repository root"; exit 2; }
 cd "$root" || { echo "check: could not run: cannot enter $root"; exit 2; }
 
-if ! "$PYTHON" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 12) else 1)' 2>/dev/null; then
-    echo "check: could not run: $PYTHON is missing or is older than Python 3.12"
+resolved=$(command -v "$PYTHON") || {
+    echo "check: could not run: $PYTHON is missing or is older than Python 3.14"
+    exit 2
+}
+PYTHON=$resolved
+if ! "$PYTHON" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 14) else 1)' 2>/dev/null; then
+    echo "check: could not run: $PYTHON is missing or is older than Python 3.14"
     exit 2
 fi
 command -v timeout >/dev/null 2>&1 || { echo "check: could not run: timeout is not installed"; exit 2; }
@@ -154,6 +163,11 @@ else
     others=$made
 fi
 
+# Prints the runner's time lines from the last stage's output.
+show_times() {
+    grep '^time: ' "$output" || true
+}
+
 stage() {
     name=$1
     shift
@@ -165,10 +179,12 @@ stage() {
     ran=$(sed -n 's/^Ran \([0-9][0-9]*\) tests\{0,1\} in .*/\1/p' "$output" | tail -n 1)
     if [ "$code" -eq 0 ] && [ "${ran:-0}" -gt 0 ]; then
         echo "$name: passed"
+        show_times
         return 0
     fi
     echo "$name: failed"
-    cat "$output" >&2
+    grep -v '^time: ' "$output" >&2
+    show_times
     if [ "$code" -eq 0 ]; then
         echo "check: failed: $name (no tests ran)"
     elif [ "$code" -eq 124 ]; then
@@ -186,7 +202,7 @@ for other in $others; do
     PYTHON=${other#*=}
     stage "tests on ${other%%=*}" checks/run_tests.py
 done
-if [ "${FELL_CHECK_ONE_PYTHON:-}" = 1 ]; then
+if [ "${FELL_CHECK_ONE_PYTHON:-}" = 1 ] && [ -n "$(printf '%s\n' "$versions" | grep -vxF "$mine")" ]; then
     echo "other listed versions: not run (FELL_CHECK_ONE_PYTHON=1)"
 fi
 echo "check: passed"

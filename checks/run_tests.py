@@ -31,12 +31,19 @@ Known gaps, each pinned by a test that shows it passes:
   test, outside the by-value phase: no refusal, and it holds a merge all the same;
 - an effect in a class's `tearDownClass` or a module's `tearDownModule` runs when the next class or
   module starts (the last of a folder, when the folder ends), so the line names the file then running;
-- on Python 3.12 a sleep raises no event, and a `multiprocessing` `spawn` raises none on 3.12 and
-  3.13 (on 3.14 only `_posixsubprocess.fork_exec`).
+  the time of a teardown is charged to the file running when it happens;
+- a child process a file starts and leaves running is charged to a later file's time, because
+  `RUSAGE_CHILDREN` counts only children that were waited for.
 
 What holds a merge: a by-value test that starts a process, socket or thread, sleeps or signals
 another process or thread; a
 refused event that does not fail the run; a moved file that by-value tests still import.
+
+Time: for each file the run prints `time: <path> <seconds> s` (two decimals), before the aggregate
+line: the CPU seconds of the file's load and run, `time.process_time()` plus the change in the
+children's user and system time (`cpu_used`). A file over its folder's limit (`LIMITS`, CPU seconds:
+3.0 by value, 30.0 with effects) fails the run with a `slow:` line (`slow_files`). Flask and the app are
+imported before the first clock read, so the first file does not pay for them.
 
 The run prints one `Ran N tests in X s` and `OK` or `FAILED`, and exits 0 or 1, as unittest does, so
 `checks/all.sh` reads it the same way. Two files of one name in the two folders, a folder with no
@@ -47,10 +54,11 @@ have run; `layout_problems` is the table) and a file that fails to import (never
 Exit codes: 0 every test passed and nothing was refused; 1 a test failed, an effect was refused, or
 the layout is wrong.
 
-Functional core: `refused_effect(event, phase)`. Shell: the hook, the phase, `sys.path`, loading and
-running.
+Functional core: `refused_effect(event, phase)`, `cpu_used(...)` and `slow_files(timings, limits)`;
+time is passed in as values. Shell: the hook, the phase, `sys.path`, loading, running and the clock reads.
 """
 
+import resource
 import sys
 import time
 import unittest
@@ -64,6 +72,9 @@ FOLDERS = ("tests/by_value", "tests/with_effects")
 BY_VALUE = "by value"
 WITH_EFFECTS = "with effects"
 OUTSIDE_A_TEST = "(outside a test)"
+
+# CPU seconds for one file loaded and run in one process, children included.
+LIMITS = {"tests/by_value": 3.0, "tests/with_effects": 30.0}
 
 REFUSED = frozenset({
     # process
@@ -89,6 +100,42 @@ def refused_effect(event, phase):
     if event in REFUSED:
         return f"{event}: a test with this effect goes in tests/with_effects/"
     return None
+
+
+def cpu_used(process_before, process_after, children_before, children_after):
+    """CPU seconds of a stretch of work: the process's own plus its waited-for children's (each as
+    user plus system seconds)."""
+    return (process_after - process_before) + (children_after - children_before)
+
+
+def slow_files(timings, limits):
+    """One line for each file over its folder's limit, in a folder with no limit, or with no timing.
+    `timings` maps a path to CPU seconds (None for no timing); `limits` maps a folder to seconds."""
+    lines = []
+    for path, seconds in sorted(timings.items()):
+        folder = path.rpartition("/")[0]
+        if folder not in limits:
+            lines.append(f"slow: {path} is in no test folder with a limit")
+        elif seconds is None:
+            lines.append(f"slow: {path} has no timing")
+        elif seconds > limits[folder]:
+            lines.append(
+                f"slow: {path} took {seconds:.2f} s, the limit is {limits[folder]:.1f} s: "
+                "make it effect-free and quicker, or (by-value only) move it to tests/with_effects/"
+            )
+    return lines
+
+
+def cpu_used_since(before):
+    """The CPU seconds since `before`, a pair read by `clocks`."""
+    after = clocks()
+    return cpu_used(before[0], after[0], before[1], after[1])
+
+
+def clocks():
+    """The process's CPU seconds and its waited-for children's (user plus system)."""
+    children = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return time.process_time(), children.ru_utime + children.ru_stime
 
 
 class Guard:
@@ -139,15 +186,20 @@ class ImportFailure(unittest.TestCase):
 
 
 class FileSuite(unittest.TestSuite):
-    """One file's tests; it tells the guard which file is running."""
+    """One file's tests; it tells the guard which file is running and adds the CPU time of its run to
+    `timings`."""
 
-    def __init__(self, guard, name):
+    def __init__(self, guard, name, timings):
         super().__init__()
-        self.guard, self.name = guard, name
+        self.guard, self.name, self.timings = guard, name, timings
 
     def run(self, result, debug=False):
         self.guard.path = self.name
-        return super().run(result, debug)
+        before = clocks()
+        try:
+            return super().run(result, debug)
+        finally:
+            self.timings[self.name] = self.timings.get(self.name, 0.0) + cpu_used_since(before)
 
 
 def test_files(folder):
@@ -241,7 +293,11 @@ def layout_errors():
 
 def main():
     sys.path[:] = [str(ROOT)] + [p for p in sys.path if Path(p or ".").resolve() != Path(__file__).resolve().parent]
+    import flask  # noqa: F401  (imported before the first clock read, so the first file does not pay)
+    import fell.shell.app  # noqa: F401
+
     errors = layout_errors()
+    timings = {}
     guard = Guard()
     sys.addaudithook(guard)
     stream = sys.stderr
@@ -256,8 +312,10 @@ def main():
         for path in test_files(folder):  # every file of the folder is loaded first, as `discover` does
             name = path.relative_to(ROOT).as_posix()
             guard.path, guard.test = name, None
-            suite = FileSuite(guard, name)
+            suite = FileSuite(guard, name, timings)
+            before = clocks()
             suite.addTest(load(path))
+            timings[name] = cpu_used_since(before)
             suites.append(suite)
         with warnings.catch_warnings():
             if not sys.warnoptions:
@@ -271,11 +329,14 @@ def main():
     result.stopTestRun()
     elapsed = time.perf_counter() - started
     result.printErrors()
-    for line in errors + guard.lines:
+    for path, seconds in sorted(timings.items()):
+        print(f"time: {path} {seconds:.2f} s", file=stream)
+    slow = slow_files(timings, LIMITS)
+    for line in errors + guard.lines + slow:
         print(line, file=stream)
     count = result.testsRun
     print(f"\nRan {count} test{'' if count == 1 else 's'} in {elapsed:.3f}s\n", file=stream)
-    failed = not result.wasSuccessful() or bool(errors) or bool(guard.lines)
+    failed = not result.wasSuccessful() or bool(errors) or bool(guard.lines) or bool(slow)
     print("FAILED" if failed else "OK", file=stream)
     return 1 if failed else 0
 

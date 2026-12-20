@@ -160,5 +160,60 @@ class LayoutProblems(unittest.TestCase):
         self.assertIn("tests/by_value/test_*.py", found)
 
 
+class CpuUsed(unittest.TestCase):
+    """`cpu_used`: the process's CPU seconds plus its waited-for children's, each over the stretch.
+    Red on the base: `cpu_used` does not exist there."""
+
+    def test_the_process_alone(self):
+        self.assertEqual(runner.cpu_used(1.0, 2.0, 0.0, 0.0), 1.0)
+
+    def test_the_children_term_counts(self):
+        self.assertEqual(runner.cpu_used(1.0, 2.0, 0.0, 3.5), 4.5)
+
+    def test_children_are_the_change_over_the_stretch_not_the_total(self):
+        self.assertEqual(runner.cpu_used(1.0, 2.0, 10.0, 11.5), 2.5)
+
+    def test_no_work_costs_nothing(self):
+        self.assertEqual(runner.cpu_used(5.0, 5.0, 2.0, 2.0), 0.0)
+
+
+class SlowFiles(unittest.TestCase):
+    """`slow_files`: the lines for a file over its folder's limit, in a folder with no limit, or with no
+    timing. Red on the base: `slow_files` does not exist there."""
+
+    LIMITS = {"tests/by_value": 3.0, "tests/with_effects": 30.0}
+
+    def test_a_file_exactly_at_its_limit_passes(self):
+        self.assertEqual(runner.slow_files({"tests/by_value/test_a.py": 3.0, "tests/with_effects/test_b.py": 30.0}, self.LIMITS), [])
+
+    def test_a_file_a_hundredth_over_fails_with_its_path_time_and_limit(self):
+        self.assertEqual(
+            runner.slow_files({"tests/by_value/test_a.py": 3.01}, self.LIMITS),
+            ["slow: tests/by_value/test_a.py took 3.01 s, the limit is 3.0 s: make it effect-free and quicker, "
+             "or (by-value only) move it to tests/with_effects/"],
+        )
+
+    def test_the_same_time_fails_by_value_and_passes_with_effects(self):
+        self.assertEqual(len(runner.slow_files({"tests/by_value/test_a.py": 3.5}, self.LIMITS)), 1)
+        self.assertEqual(runner.slow_files({"tests/with_effects/test_a.py": 3.5}, self.LIMITS), [])
+
+    def test_an_effects_file_over_thirty_seconds_fails(self):
+        found = runner.slow_files({"tests/with_effects/test_a.py": 30.5}, self.LIMITS)
+        self.assertEqual(len(found), 1)
+        self.assertIn("took 30.50 s, the limit is 30.0 s", found[0])
+
+    def test_a_file_in_neither_folder_fails(self):
+        found = runner.slow_files({"tests/third/test_a.py": 0.1}, self.LIMITS)
+        self.assertEqual(found, ["slow: tests/third/test_a.py is in no test folder with a limit"])
+
+    def test_a_file_with_no_timing_fails(self):
+        found = runner.slow_files({"tests/by_value/test_a.py": None}, self.LIMITS)
+        self.assertEqual(found, ["slow: tests/by_value/test_a.py has no timing"])
+
+    def test_every_slow_file_is_named_in_path_order(self):
+        found = runner.slow_files({"tests/by_value/test_b.py": 4.0, "tests/by_value/test_a.py": 5.0}, self.LIMITS)
+        self.assertEqual([line.split()[1] for line in found], ["tests/by_value/test_a.py", "tests/by_value/test_b.py"])
+
+
 if __name__ == "__main__":
     unittest.main()

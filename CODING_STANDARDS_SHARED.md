@@ -15,7 +15,8 @@ The Design section is read before building: a builder's brief points at it and t
 
 ## Tests
 
-- **Behaviour only.** The core is tested by value. The shell is tested through the command line, running the real file, its failure paths included. A test asserts what a caller can see: output, exit code, files.
+- **Behaviour only.** The core is tested by value. The shell is tested through the command line, running the real file, its failure paths included. A test asserts what a caller can see: output, exit code, files. How many real-process tests there are, and what they prove: **In-process by table**.
+- **In-process by table.** A decision (a pure function of its input, such as a row's verdict or an allow-or-refuse answer) is tested in-process: one table of cases, run in one process, each case compared with its expected answer. Tests that start a real process are few, one per path through the shell, and prove the wiring. This does not loosen **Behaviour only**: the shell is still tested by running the real file, its failure paths included.
 - **Red first.** Each new test of changed behaviour fails on the base commit, and the reviewer runs it there and sees it fail. A test that pins unchanged behaviour says so in its name or docstring.
 
 ## Changes

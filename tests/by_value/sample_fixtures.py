@@ -1,4 +1,4 @@
-"""Small literals for the sample tests: the least data that holds all thirteen cases.
+"""Small literals for the sample tests: the least data that holds the sample cases.
 
 Each function returns a fresh value, so a test may change it. `parsed()` is what the core's checks
 take; `files()` is the folder the manifest check takes. Not a test file: the tests import it.
@@ -117,14 +117,36 @@ def reads():
 
 
 def parsed():
-    return {"work-status-both": both(), "work-status-spend": spend(), "plan-view": plan(), "reads": reads()}
+    return {"work-status-both": both(), "work-status-spend": spend(), "plan-view": plan(),
+            "reads": reads(), "tickets": ticket_reads()}
 
 
 def files():
     return {
         "work-status-both.json": both(), "work-status-spend.json": spend(), "plan-view.json": plan(),
-        "README.md": (),
+        "README.md": (), **{f"ticket-{number}.json": value for number, value in ticket_reads().items()},
     }
+
+
+def ticket_reads():
+    """Fresh tickets with an open question, scope with a pull, and nothing written."""
+    def read(number, scope=None, newest=None, question=None, pulls=()):
+        return {
+            "version": 1, "repo": REPO, "read_at": "2031-03-05T11:58:30Z", "not_read": [], "number": number,
+            "ticket": {
+                "title": "A sample ticket", "state": "open", "labels": [],
+                "url": f"https://github.com/{REPO}/issues/{number}", "blocked_by": [], "blocks": [],
+                "pulls": list(pulls),
+            },
+            "scope": scope, "newest": newest, "question": question,
+        }
+
+    comment = {"heading": "Body", "url": "https://example.test/x", "created": "2031-03-04T16:30:00Z", "body": "Sample text"}
+    question = {**comment, "heading": "Question", "answered": False, "answer_url": None}
+    written = {**comment, "author": "sample-owner"}
+    return {5012: read(5012, dict(written), dict(written), question),
+            5011: read(5011, scope=dict(written), pulls=[pull(5041, REPO)]),
+            5033: read(5033)}
 
 
 def deep(value):

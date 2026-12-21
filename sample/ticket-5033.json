@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "repo": "sample-org/sample-home",
+  "read_at": "2031-03-05T11:58:30Z",
+  "not_read": [],
+  "number": 5033,
+  "ticket": {
+    "title": "Plan the compost turning days",
+    "state": "open",
+    "labels": [],
+    "url": "https://github.com/sample-org/sample-home/issues/5033",
+    "blocked_by": [],
+    "blocks": [],
+    "pulls": []
+  },
+  "scope": null,
+  "newest": null,
+  "question": null
+}

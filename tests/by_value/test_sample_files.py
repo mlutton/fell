@@ -7,7 +7,8 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 SAMPLE = Path(__file__).resolve().parents[2] / "sample"
-JSON_FILES = ("work-status-both.json", "work-status-spend.json", "plan-view.json")
+TICKET_FILES = ("ticket-5011.json", "ticket-5012.json", "ticket-5033.json")
+JSON_FILES = ("work-status-both.json", "work-status-spend.json", "plan-view.json", *TICKET_FILES)
 ALL_FILES = JSON_FILES + ("reads.json", "README.md")
 
 # Built from parts: the private-text scan refuses the whole strings in any file of the repository.
@@ -94,6 +95,18 @@ class MadeUpNames(unittest.TestCase):
             with self.subTest(file=name):
                 self.assertEqual(made_up_problems(read(name)), [])
 
+    def test_ticket_text_uses_sample_authors_and_owner_heading_without_number_references(self):
+        for name in TICKET_FILES:
+            with self.subTest(file=name):
+                value = read(name)
+                for author in values_of_key(value, ("author",)):
+                    self.assertIn(author, ("sample-owner", "sample-session"))
+                for heading in values_of_key(value, ("heading",)):
+                    if heading.startswith("## Question for"):
+                        self.assertEqual(heading, "## Question for the owner")
+                for text in strings_in(value):
+                    self.assertNotRegex(text, r"#\d")
+
     def test_made_up_problems_is_red_on_a_literal_for_each_rule(self):
         literals = {
             "a number below the range": {"needs": [{"number": 4999}]},
@@ -125,10 +138,10 @@ class MadeUpNames(unittest.TestCase):
 
 
 class TheFiles(unittest.TestCase):
-    def test_the_folder_holds_exactly_the_five_files(self):
+    def test_the_folder_holds_exactly_the_named_files(self):
         self.assertEqual(sorted(path.name for path in SAMPLE.iterdir()), sorted(ALL_FILES))
 
-    def test_each_json_file_is_at_most_100000_bytes_and_the_five_together_at_most_250000(self):
+    def test_each_json_file_is_at_most_100000_bytes_and_the_folder_at_most_250000(self):
         sizes = {name: (SAMPLE / name).stat().st_size for name in ALL_FILES}
         for name in JSON_FILES + ("reads.json",):
             self.assertLessEqual(sizes[name], 100000, name)

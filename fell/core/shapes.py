@@ -4,8 +4,8 @@ A shape is a nested tuple, written once below and read by `_check`. `shape_probl
 returns one line per problem, each starting with the path of the value (`needs[0].since`) and
 saying the kind wanted and the kind found. An empty list means the value has the shape.
 
-The kinds are `work-status-both`, `work-status-spend`, `plan-view` (the three reads the sample
-stands in for) and `reads` (the manifest of read attempts). An unknown kind is one problem.
+The kinds are `work-status-both`, `work-status-spend`, `plan-view` (the three polled reads),
+`ticket-view` (a single ticket read) and `reads` (the manifest of polled attempts).
 
 The rules, one answer per input class:
 
@@ -29,6 +29,7 @@ KIND_BOTH = "work-status-both"
 KIND_SPEND = "work-status-spend"
 KIND_PLAN = "plan-view"
 KIND_READS = "reads"
+KIND_TICKET = "ticket-view"
 SAMPLE_KINDS = (KIND_BOTH, KIND_SPEND, KIND_PLAN)
 FEEDS = SAMPLE_KINDS
 FILE_OF_KIND = {
@@ -151,12 +152,27 @@ PULL = _obj({
     "number": INT, "state": _opt(STR), "draft": _opt(BOOL), "opened": _opt(TIME), "ended": _opt(TIME),
     "url": STR, "repository": STR,
 })
+TICKET_RELATION = _obj({"number": INT, "state": STR, "repository": STR, "url": STR})
+COMMENT_TEXT = {"url": STR, "created": TIME, "body": STR}
 LAUNCH = _obj({
     "ticket": INT, "closed": BOOL, "role": STR, "model": STR, "state": STR, "start": TIME, "end": _opt(TIME),
     "minutes": INT, "to_pr_minutes": _opt(INT), "in_pr_minutes": _opt(INT), "prs": _list_of(PULL),
 })
 
 READ_HEAD = {"version": VERSION, "repo": STR, "read_at": TIME}
+
+TICKET_VIEW = _obj({
+    **READ_HEAD,
+    "not_read": _list_of(STR), "number": INT,
+    "ticket": _obj({
+        "title": STR, "state": STR, "labels": _list_of(STR), "url": STR,
+        "blocked_by": _list_of(TICKET_RELATION), "blocks": _list_of(TICKET_RELATION),
+        "pulls": _list_of(PULL),
+    }),
+    "scope": _opt(_obj({**COMMENT_TEXT, "heading": STR, "author": STR})),
+    "newest": _opt(_obj({**COMMENT_TEXT, "heading": _opt(STR), "author": STR})),
+    "question": _opt(_obj({**COMMENT_TEXT, "heading": STR, "answered": BOOL, "answer_url": _opt(STR)})),
+})
 
 WORK_STATUS_BOTH = _obj({
     **READ_HEAD,
@@ -210,6 +226,7 @@ SHAPES = {
     KIND_SPEND: WORK_STATUS_SPEND,
     KIND_PLAN: PLAN_VIEW,
     KIND_READS: READS,
+    KIND_TICKET: TICKET_VIEW,
 }
 
 

@@ -80,6 +80,7 @@
 .foot{display:flex;flex-direction:column;gap:3px;padding-top:15px}
 .tag{font-size:13px;padding:0 6px;border:1px solid var(--line);border-radius:calc(var(--r)/2);color:var(--ink-2);white-space:nowrap}
 .say::first-letter{text-transform:uppercase}.say{display:block}
+.text{white-space:pre-wrap;overflow-wrap:anywhere}
 .pull{display:block}.pull .small{display:block;overflow-wrap:anywhere}
 
 /* empty: the size step and the one gold line of an article header, then its short divider */

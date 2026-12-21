@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% import "macros.html" as m %}
+{% macro link(url, label) -%}
+{% set href = url|safe_link -%}
+{% if href %}<a href="{{ href }}">{{ label }}</a>{% elif url %}{{ label }} ({{ url }}){% else %}{{ label }}{% endif -%}
+{%- endmacro %}
+{% macro related(rows, empty, prefix="") -%}
+{% for row in rows %}<span class="pull">{{ link(row.url, prefix ~ row.number) }}{% if row.state is not none %} {{ row.state }}{% endif %}</span>{% else %}{{ empty }}{% endfor %}
+{%- endmacro %}
+{% macro written(entry, empty) -%}
+{% if entry is none %}<p class="sub">{{ empty }}</p>
+{% else %}
+{% if entry.heading is not none %}<p class="text"><b>{{ entry.heading }}</b></p>{% endif %}
+<p class="small"><span class="text">{{ entry.author }}</span> · {{ link(entry.url, entry.created[:10] ~ " " ~ entry.created[11:16] ~ " UTC") }}</p>
+<p class="text">{{ entry.body }}</p>
+{% endif %}
+{%- endmacro %}
+{% block title %}{% if view.ticket %}{{ view.ticket.title }}{% else %}Ticket {{ view.number }}{% endif %}{% endblock %}
+{% block read %}
+<div class="read {{ {'fresh': 'ok', 'failed': 'failed'}.get(view.read_state, 'stale') }}" role="status">{{ m.feed_line("Ticket", view.read_state, view.read_at, view.attempt_at, view.read_age, view.problem, view.not_read) }}</div>
+<div class="read">{{ m.feed_line("Plan", work.plan_state, work.plan_read_at, work.plan_attempt_at, work.plan_read_age, work.plan_problem, []) }}</div>
+<div class="read">{{ m.feed_line("Work", work.read_state, work.read_at, work.attempt_at, work.read_age, work.problem, work.not_read) }}</div>
+{% endblock %}
+{% block main %}
+{% if view.ticket is none %}
+<div class="head"><p class="crumb"><a href="/work">Work</a> / Ticket {{ view.number }}</p>
+<h1>Ticket {{ view.number }}</h1><p class="sub">No read is available yet.</p></div>
+{% else %}
+<div class="head">
+<p class="crumb text"><a href="/work">Work</a> / {{ view.ticket.title }}</p>
+<h1 class="text">{{ view.ticket.title }} <span class="num">{{ view.number }}</span></h1>
+{% if view.read_state in ("stale", "failed") %}<p class="sub">As it was at {{ view.read_at[11:16] }}. A newer comment may be on GitHub.</p>{% endif %}
+<p class="links">{% set href = view.ticket_url|safe_link %}{% if href %}<a href="{{ href }}">Ticket {{ view.number }} on GitHub ↗</a>{% else %}{{ view.ticket.url }}{% endif %}</p>
+</div>
+{% if view.question %}
+<section class="stack">
+{% if view.question.answered %}
+<p>The question was answered.{% if view.question.answer_url %} {{ link(view.question.answer_url, "Answer comment ↗") }}{% endif %}</p>
+{% else %}
+<h2 class="text">{{ view.question.heading }}</h2>
+<p class="text">{{ view.question.body }}</p>
+<p class="small">{{ view.question.age }} ago · {{ link(view.question.url, "Question comment ↗") }}</p>
+{% endif %}
+</section>
+{% endif %}
+<dl class="facts">
+<div><dt>GitHub state</dt><dd>{{ view.ticket.state }}</dd></div>
+<div><dt>Labels</dt><dd>{% for label in view.ticket.labels %}<span class="tag text">{{ label }}</span>{% else %}None{% endfor %}</dd></div>
+<div><dt>State in the plan</dt><dd>{% for row in view.plan %}<div class="state"><i class="mark {{ row.mark }}"></i><span><b>{{ row.state_text }}</b><span>{{ row.section }}</span></span></div>{% else %}{{ view.plan_words }}{% endfor %}</dd></div>
+<div><dt>Waits on you</dt><dd>{% for wait in view.waits %}<div class="state"><i class="mark you"></i><span><b>{{ wait.kind }}</b>{% if wait.wait_text is not none %}<span>{{ wait.wait_text }}</span>{% endif %}</span></div>{% else %}{{ view.work_words }}{% endfor %}</dd></div>
+<div><dt>Blocked by</dt><dd>{{ related(view.ticket.blocked_by, "Nothing") }}</dd></div>
+<div><dt>Blocks</dt><dd>{{ related(view.ticket.blocks, "Nothing") }}</dd></div>
+<div><dt>Pull requests</dt><dd>{{ related(view.ticket.pulls, "None", "PR ") }}</dd></div>
+</dl>
+<div class="two">
+<section class="stack"><h2>Newest comment</h2>{{ written(view.newest, "No comment is written yet.") }}</section>
+<section class="stack"><h2>Current scope</h2>{{ written(view.scope, "No scope is written yet.") }}</section>
+</div>
+{% endif %}
+{% endblock %}

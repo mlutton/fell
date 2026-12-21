@@ -8,7 +8,8 @@
     "sample_check.py",
     "screens.py",
     "shapes.py",
-    "source.py"
+    "source.py",
+    "ticket.py"
   ],
   "allowed_names": {
     "collections.abc": [

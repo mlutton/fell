@@ -34,7 +34,7 @@ import subprocess
 import sys
 
 from fell.core.picture import NOT_JSON
-from fell.core.sample_check import sample_problems
+from fell.core.sample_check import sample_problems, ticket_file_digits
 from fell.core.shapes import FILE_OF_KIND, KIND_READS, SAMPLE_KINDS, plain_file_name, shape_problems
 from fell.core.source import HOME_READS, SOURCE_HOME, sample_folder, source_of
 
@@ -91,8 +91,20 @@ def read_json(path, name):
     """The parsed JSON of a file, else Unreadable."""
     try:
         return parse_json(read_text(path, name))
-    except ValueError as error:
+    except (ValueError, RecursionError) as error:
         raise Unreadable(f"{name}: is not usable JSON ({error})") from error
+
+
+def sample_ticket_reader(folder):
+    """A reader for a validated ticket number, using the same file checks as the sample check."""
+    def read_ticket(number):
+        name = f"ticket-{number}.json"
+        try:
+            return 0, read_json(os.path.join(folder, name), name)
+        except Unreadable:
+            return 1, None
+
+    return read_ticket
 
 
 def _is_regular(path):
@@ -103,12 +115,14 @@ def _is_regular(path):
         return False
 
 
-def load_folder(folder):
+def load_folder(folder, *, include_tickets=True):
     """({file name: parsed JSON or NOT_JSON} for every file but reads.json, the manifest), else Unreadable.
 
     A folder entry that is not a regular file is named with a trailing `/` and holds NOT_JSON, so
     the core reports it; but one of the three kind files that is a link or not a regular file is
     refused here, as `<name>: not a regular file`. The manifest and the three kind files are required.
+    Ticket files are loaded for the sample check, which indexes their values under `parsed["tickets"]`.
+    The polled reads skip those files so a bad ticket read can fail on its own page.
     """
     try:
         names = sorted(os.listdir(folder))
@@ -118,6 +132,8 @@ def load_folder(folder):
     manifest_name = FILE_OF_KIND[KIND_READS]
     kind_names = [FILE_OF_KIND[kind] for kind in SAMPLE_KINDS]
     for name in names:
+        if not include_tickets and ticket_file_digits(name) is not None:
+            continue
         path = os.path.join(folder, name)
         if not name.endswith(".json"):
             files[name] = NOT_JSON
@@ -181,7 +197,8 @@ def read_all(env, run_home, now):
 
     `value` is the parsed JSON, `None` when there is no text or no file, and `NOT_JSON` when there
     was text that did not parse. Sample: the manifest's reads in file order, each with the parsed
-    file it lists, from the same loader `check` uses; `now` and `run_home` are not used. Home:
+    file it lists, from the same loader `check` uses but without ticket files; `now` and `run_home`
+    are not used. Home:
     `run_home(argv)` once per command of HOME_READS, each stamped `now`, its text parsed.
     Raises SourceRefused for a setting that is not allowed and Unreadable for a bad sample.
     """
@@ -196,7 +213,7 @@ def read_all(env, run_home, now):
         return reads
     folder = sample_folder(env)
     manifest_name = FILE_OF_KIND[KIND_READS]
-    files, manifest = load_folder(folder)
+    files, manifest = load_folder(folder, include_tickets=False)
     problems = shape_problems(KIND_READS, manifest)
     if problems:
         raise Unreadable(f"{manifest_name}: {problems[0]}")

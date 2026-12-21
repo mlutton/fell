@@ -3,7 +3,8 @@
 `sample_problems` runs them all in order; each is pure: values in, a list of problem lines out, `[]`
 for none. The shell reads the files and hands the parsed values over; the shapes of single files are
 `fell.core.shapes`'s. `parsed` is `{kind: value}` for the kinds `work-status-both`,
-`work-status-spend`, `plan-view` and `reads` (the manifest). The functions other than
+`work-status-spend`, `plan-view` and `reads` (the manifest), with optional `tickets` keyed by
+ticket number. The functions other than
 `sample_problems` assume the shape check passed for what they read. A file the shell did not parse
 as JSON is `NOT_JSON` (`fell.core.picture`).
 
@@ -16,9 +17,11 @@ that is missing by its id.
 
 from fell.core.picture import current_picture
 from fell.core.shapes import (
-    FILE_OF_KIND, KIND_BOTH, KIND_PLAN, KIND_READS, SAMPLE_KINDS, parse_time, plain_file_name, shape_problems,
+    DIGITS, FILE_OF_KIND, KIND_BOTH, KIND_PLAN, KIND_READS, KIND_TICKET, SAMPLE_KINDS,
+    parse_time, plain_file_name, shape_problems,
 )
 from fell.core.source import GOOD_EXITS
+from fell.core.ticket import ticket_number, ticket_read_problem
 
 README_NAME = "README.md"
 
@@ -36,6 +39,7 @@ CASES = (
     "blocker-question", "blocker-merge", "blocker-release", "blocker-prompt", "blocker-blocked",
     "goals-stages", "lanes", "public-pr", "pr-not-read", "limit-line",
     "read-fresh", "read-stale", "read-failed",
+    "ticket-open-question", "ticket-scope-with-pull", "ticket-nothing-written",
 )
 
 
@@ -69,6 +73,34 @@ def plan_tickets(plan):
         for index, ticket in enumerate(component["in_no_feature"]["tickets"]):
             found.append((f"components[{c_index}].in_no_feature.tickets[{index}]", ticket))
     return found
+
+
+def ticket_file_digits(name):
+    """The ASCII digits in a name of the form ticket-<digits>.json, or None."""
+    if not name.startswith("ticket-") or not name.endswith(".json"):
+        return None
+    digits = name[7:-5]
+    return digits if digits and all(c in DIGITS for c in digits) else None
+
+
+def _ticket_file_problems(name, digits, value, plan_rows, question_needs, now):
+    problems = []
+    number = value["number"]
+    if ticket_number(digits) != number:
+        problems.append(f"{name}: number: {number} does not match a usable number in the file name")
+    read_problem = ticket_read_problem((0, value), number, now)
+    if read_problem is not None:
+        problems.append(f"{name}: {read_problem}")
+    title = value["ticket"]["title"]
+    if any(ticket["title"] != title for _, ticket in plan_rows if ticket["number"] == number):
+        problems.append(f"{name}: ticket.title: differs from the title in the plan read")
+    question = value["question"]
+    since = {need["since"] for need in question_needs if need["number"] == number}
+    if since and question is None:
+        problems.append(f"{name}: question: missing for the question in the work read")
+    elif since and since != {question["created"]}:
+        problems.append(f"{name}: question.created: differs from since in the work read")
+    return problems
 
 
 def _launches(parsed):
@@ -207,6 +239,8 @@ def manifest_problems(manifest, parsed_files):
         elif file is not None:
             problems.append(f"{where}.file: exit {exit_code} reads nothing, so file must be null, got {file!r}")
     for name in sorted(parsed_files):
+        if ticket_file_digits(name) is not None:
+            continue
         if isinstance(parsed_files[name], tuple):
             if name != README_NAME:
                 problems.append(f"{name}: unexpected file in the sample folder (only JSON files and {README_NAME})")
@@ -347,7 +381,9 @@ def coverage_problems(parsed, now):
     - `limit-line`: a need with a null `number` in section `not read in full`;
     - `read-fresh`, `read-stale`, `read-failed`: a feed that `current_picture` gives the state
       `fresh`, `stale` or `failed` (`failed` with a good read) at `now`, from the manifest's reads
-      and the files they list.
+      and the files they list;
+    - `ticket-open-question`, `ticket-scope-with-pull`, `ticket-nothing-written`: ticket reads
+      with an unanswered question, scope and a pull request, or no question, newest comment or scope.
     """
     present = {
         "blocker-question": _has_section(parsed, SECTION_QUESTION),
@@ -366,6 +402,14 @@ def coverage_problems(parsed, now):
     read_cases = _read_states(parsed, now)
     for case in ("read-fresh", "read-stale", "read-failed"):
         present[case] = case in read_cases
+    tickets = parsed.get("tickets", {}).values()
+    present["ticket-open-question"] = any(
+        value["question"] is not None and not value["question"]["answered"] for value in tickets
+    )
+    present["ticket-scope-with-pull"] = any(value["scope"] is not None and value["ticket"]["pulls"] for value in tickets)
+    present["ticket-nothing-written"] = any(
+        value["scope"] is None and value["newest"] is None and value["question"] is None for value in tickets
+    )
     return [f"coverage: case {case} is not shown by the sample" for case in CASES if not present[case]]
 
 
@@ -377,7 +421,7 @@ def sample_problems(manifest, files):
 
     `manifest` is the parsed `reads.json`. `files` is `{file name: parsed JSON or NOT_JSON}` for
     every entry of the folder but `reads.json`, as the shell's `load_folder` returns it; the core
-    builds `{kind: value}` from it. First the shape problems of the manifest and of each kind file,
+    builds `{kind: value}` and its `tickets` mapping from it. First the shape problems of the manifest and each read file,
     each line prefixed `<file name>: `; when there are any, only those come back, with a count of
     `None`. Otherwise the manifest, consistency and coverage lines, in that order, with the number
     of reads in the manifest.
@@ -389,9 +433,25 @@ def sample_problems(manifest, files):
         name = FILE_OF_KIND[kind]
         problems.extend(f"{name}: {line}" for line in shape_problems(kind, files.get(name)))
         parsed[kind] = files.get(name)
+    ticket_files = {}
+    for name in sorted(files):
+        digits = ticket_file_digits(name)
+        if digits is not None:
+            value = files[name]
+            problems.extend(f"{name}: {line}" for line in shape_problems(KIND_TICKET, value))
+            ticket_files[name] = (digits, value)
     if problems:
         return problems, None
     problems.extend(manifest_problems(manifest, files))
     problems.extend(consistency_problems(parsed))
-    problems.extend(coverage_problems(parsed, parse_time(manifest["now"])))
+    plan_rows = plan_tickets(parsed[KIND_PLAN])
+    question_needs = [need for need in _needs(parsed) if need["section"] == SECTION_QUESTION]
+    now = parse_time(manifest["now"])
+    parsed["tickets"] = {}
+    for name, (digits, value) in ticket_files.items():
+        file_problems = _ticket_file_problems(name, digits, value, plan_rows, question_needs, now)
+        problems.extend(file_problems)
+        if not file_problems:
+            parsed["tickets"][value["number"]] = value
+    problems.extend(coverage_problems(parsed, now))
     return problems, len(manifest["reads"])

@@ -16,7 +16,12 @@ NOW = parse_time(fx.NOW)
 def real_parsed():
     names = {"work-status-both": "work-status-both.json", "work-status-spend": "work-status-spend.json",
              "plan-view": "plan-view.json", "reads": "reads.json"}
-    return {kind: json.loads((SAMPLE / name).read_text(encoding="utf-8")) for kind, name in names.items()}
+    parsed = {kind: json.loads((SAMPLE / name).read_text(encoding="utf-8")) for kind, name in names.items()}
+    parsed["tickets"] = {
+        int(path.stem[7:]): json.loads(path.read_text(encoding="utf-8"))
+        for path in SAMPLE.glob("ticket-*.json")
+    }
+    return parsed
 
 
 def without_need(parsed, section):
@@ -92,12 +97,15 @@ BREAKS = (
     ("read-fresh", break_fresh),
     ("read-stale", break_stale),
     ("read-failed", break_failed),
+    ("ticket-open-question", lambda parsed: parsed["tickets"].pop(5012)),
+    ("ticket-scope-with-pull", lambda parsed: parsed["tickets"].pop(5011)),
+    ("ticket-nothing-written", lambda parsed: parsed["tickets"].pop(5033)),
 )
 
 
 class Coverage(unittest.TestCase):
-    def test_the_fixture_covers_all_thirteen_cases(self):
-        self.assertEqual(len(CASES), 13)
+    def test_the_fixture_covers_all_sixteen_cases(self):
+        self.assertEqual(len(CASES), 16)
         self.assertEqual(coverage_problems(fx.parsed(), NOW), [])
 
     def test_coverage_problems_names_each_missing_case(self):
@@ -114,7 +122,7 @@ class Coverage(unittest.TestCase):
 
     def test_an_empty_sample_misses_every_case(self):
         problems = coverage_problems({}, NOW)
-        self.assertEqual(len(problems), 13, problems)
+        self.assertEqual(len(problems), 16, problems)
         for case in CASES:
             self.assertTrue(any(case in line for line in problems), case)
 
@@ -295,6 +303,7 @@ class Manifest(unittest.TestCase):
         for kind, name in (("work-status-both", "work-status-both.json"), ("work-status-spend", "work-status-spend.json"),
                            ("plan-view", "plan-view.json")):
             files[name] = parsed[kind]
+        files.update({f"ticket-{number}.json": value for number, value in parsed["tickets"].items()})
         names = sorted(path.name for path in SAMPLE.iterdir())
         self.assertEqual(names, sorted(list(files) + ["reads.json"]))
         self.assertEqual(manifest_problems(parsed["reads"], files), [])
@@ -365,6 +374,7 @@ class SampleProblems(unittest.TestCase):
         files = {"README.md": ()}
         for kind in ("work-status-both", "work-status-spend", "plan-view"):
             files[kind + ".json"] = parsed[kind]
+        files.update({f"ticket-{number}.json": value for number, value in parsed["tickets"].items()})
         self.assertEqual(sample_problems(parsed["reads"], files), ([], 5))
 
 

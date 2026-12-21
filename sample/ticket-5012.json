@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "repo": "sample-org/sample-home",
+  "read_at": "2031-03-05T11:58:30Z",
+  "not_read": [],
+  "number": 5012,
+  "ticket": {
+    "title": "Check seed names for duplicates",
+    "state": "open",
+    "labels": ["question"],
+    "url": "https://github.com/sample-org/sample-home/issues/5012",
+    "blocked_by": [],
+    "blocks": [
+      {"number": 5013, "state": "open", "repository": "sample-org/sample-home", "url": "https://github.com/sample-org/sample-home/issues/5013"}
+    ],
+    "pulls": []
+  },
+  "scope": {
+    "heading": "Body",
+    "url": "https://github.com/sample-org/sample-home/issues/5012",
+    "created": "2031-03-04T12:00:00Z",
+    "author": "sample-owner",
+    "body": "List the seed names that repeat.\nKeep the spreadsheet rows in their original order."
+  },
+  "newest": {
+    "heading": "## Sample rows",
+    "url": "https://github.com/sample-org/sample-home/issues/5012#issuecomment-5514",
+    "created": "2031-03-05T10:00:00Z",
+    "author": "sample-session",
+    "body": "The sample rows now include two spellings of the same seed name."
+  },
+  "question": {
+    "heading": "## Question for the owner",
+    "url": "https://github.com/sample-org/sample-home/issues/5012#issuecomment-5512",
+    "created": "2031-03-04T16:30:00Z",
+    "body": "Are names that differ only in capitals duplicates?\nThe spreadsheet contains both versions.",
+    "answered": false,
+    "answer_url": null
+  }
+}

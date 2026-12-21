@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "repo": "sample-org/sample-home",
+  "read_at": "2031-03-05T11:58:30Z",
+  "not_read": [],
+  "number": 5011,
+  "ticket": {
+    "title": "Import the seed list from a spreadsheet",
+    "state": "open",
+    "labels": ["seed catalogue"],
+    "url": "https://github.com/sample-org/sample-home/issues/5011",
+    "blocked_by": [
+      {"number": 5003, "state": "closed", "repository": "sample-org/sample-home", "url": "https://github.com/sample-org/sample-home/issues/5003"}
+    ],
+    "blocks": [
+      {"number": 5034, "state": "open", "repository": "sample-org/sample-home", "url": "https://github.com/sample-org/sample-home/issues/5034"}
+    ],
+    "pulls": [
+      {
+        "number": 5041,
+        "state": "open",
+        "draft": false,
+        "opened": "2031-03-05T10:10:00Z",
+        "ended": null,
+        "url": "https://example.com/sample-org/sample-home/pull/5041",
+        "repository": "sample-org/sample-home"
+      }
+    ]
+  },
+  "scope": {
+    "heading": "Body",
+    "url": "https://github.com/sample-org/sample-home/issues/5011",
+    "created": "2031-03-04T13:00:00Z",
+    "author": "sample-owner",
+    "body": "Import the seed name and variety columns.\nReport rows that have no seed name."
+  },
+  "newest": {
+    "heading": null,
+    "url": "https://github.com/sample-org/sample-home/issues/5011#issuecomment-5511",
+    "created": "2031-03-05T11:10:00Z",
+    "author": "sample-session",
+    "body": "The import now reports which rows were skipped."
+  },
+  "question": null
+}

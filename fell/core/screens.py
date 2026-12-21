@@ -92,7 +92,7 @@ def _repo_ok(repo):
     return True
 
 
-def _ticket_url(ticket_number, repo):
+def ticket_url(ticket_number, repo):
     """The issue URL of a ticket number in a repository, or None when the repository is not exactly
     two plain names joined by one `/`."""
     if ticket_number is None or not _repo_ok(repo):
@@ -167,7 +167,7 @@ def _items(value, now):
             "wait_text": age_text(wait) if wait is not None else None,
             "number_label": f"PR {number}" if is_pr else str(number),
             "wait_percent": None,
-            "ticket_number": ticket_number, "ticket_url": _ticket_url(ticket_number, repo), "prs": prs,
+            "ticket_number": ticket_number, "ticket_url": ticket_url(ticket_number, repo), "prs": prs,
         })
     waits = [item["wait_seconds"] for item in items if item["wait_seconds"] is not None]
     if waits:
@@ -223,7 +223,7 @@ def now_view(row, now):
     }
 
 
-def _mark(state):
+def plan_mark(state):
     """The plan mark of a plan ticket state, by the table and nothing else."""
     if state in MOVING_STATES:
         return "moving"
@@ -301,7 +301,7 @@ def work_view(both_row, plan_row, now):
                 ]
                 session = _session(_running_launch(launches, ticket["number"])[0], now)
                 prs = _prs_of(launches, ticket["number"])
-            rows.append(_work_row(ticket["number"], ticket["title"], ticket["state_text"], _mark(ticket["state"]), waits, session, prs))
+            rows.append(_work_row(ticket["number"], ticket["title"], ticket["state_text"], plan_mark(ticket["state"]), waits, session, prs))
         if rows:
             lanes.append({
                 "title": goal["title"], "status": goal["status"], "done": goal["done"],

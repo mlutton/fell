@@ -35,6 +35,17 @@ class TicketSample(unittest.TestCase):
                 self.assertEqual(len(problems), 1)
                 self.assertTrue(problems[0].startswith(expected), problems)
 
+    def test_relation_titles_are_required(self):
+        for section in ("blocked_by", "blocks"):
+            with self.subTest(section=section):
+                files, _ = load_folder(SAMPLE)
+                value = files["ticket-5011.json"]
+                value["ticket"][section][0].pop("title", None)
+                self.assertEqual(
+                    shape_problems("ticket-view", value),
+                    [f"ticket.{section}[0].title: missing key (wanted str)"],
+                )
+
     def test_ticket_shape_and_cross_file_refusals_name_the_file_and_field(self):
         cases = (
             ("extra", "ticket-5012.json", lambda files: files["ticket-5012.json"].update(extra=True), "extra"),

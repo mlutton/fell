@@ -1,6 +1,6 @@
 """The sample data's command line and its reader, and the one place that starts a process.
 
-`run_answer_in` builds the runner that posts a Ticket answer through the Home checkout's command.
+`run_ticket_in` and `run_answer_in` build runners for the Home checkout's Ticket commands.
 
     python3 -m fell.shell.sample check [DIR]    check the sample folder (default: FELL_SAMPLE_DIR, else `sample`)
     python3 -m fell.shell.sample source         print the source the setting FELL_SOURCE picks
@@ -42,7 +42,7 @@ from fell.core.answer import answer_argv
 from fell.core.picture import NOT_JSON
 from fell.core.sample_check import sample_problems, ticket_file_digits
 from fell.core.shapes import FILE_OF_KIND, KIND_READS, SAMPLE_KINDS, plain_file_name, shape_problems
-from fell.core.source import HOME_READS, SOURCE_HOME, sample_folder, source_of
+from fell.core.source import HOME_READS, SOURCE_HOME, sample_folder, source_of, ticket_argv
 
 MAX_FILE_BYTES = 100000
 RUN_SECONDS = 120
@@ -182,7 +182,7 @@ def run_command(argv, cwd=None, env=None):
     return (done.returncode, done.stdout)
 
 
-def _kill_answer_group(process):
+def _kill_process_group(process):
     try:
         os.killpg(process.pid, signal.SIGKILL)
     except ProcessLookupError:
@@ -190,6 +190,30 @@ def _kill_answer_group(process):
     except OSError:
         process.kill()
         raise
+
+
+def run_ticket_in(checkout, limit_seconds):
+    """Build a ticket reader returning (exit code, parsed output), or (1, None) when the
+    command cannot start, exceeds the limit in seconds, or prints bytes that are not UTF-8."""
+    def read_ticket(number):
+        command, *arguments = ticket_argv(number)
+        try:
+            executable = os.path.join(os.path.abspath(checkout), "scripts", command)
+            with subprocess.Popen(
+                [executable, *arguments], cwd=checkout, stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
+                env=os.environ,
+            ) as process:
+                try:
+                    out, _ = process.communicate(timeout=limit_seconds)
+                except subprocess.TimeoutExpired:
+                    _kill_process_group(process)
+                    return 1, None
+            return process.returncode, _parsed_or_not_json(out.decode("utf-8") if out else None)
+        except (OSError, ValueError):
+            return 1, None
+
+    return read_ticket
 
 
 def _answer_output(data):
@@ -226,12 +250,12 @@ def run_answer_in(checkout, limit_seconds):
                     try:
                         out, err = process.communicate(timeout=limit_seconds)
                     except subprocess.TimeoutExpired as error:
-                        _kill_answer_group(process)
+                        _kill_process_group(process)
                         # Use what was captured before the limit. Closing the pipes avoids
                         # waiting for another process to close an inherited pipe.
                         return "timeout", None, _answer_output(error.output), _answer_output(error.stderr)
                     except Exception:
-                        _kill_answer_group(process)
+                        _kill_process_group(process)
                         raise
                 return "exited", process.returncode, _answer_output(out), _answer_output(err)
             finally:

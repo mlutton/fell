@@ -77,6 +77,28 @@ def text_of(page):
 
 
 class TheRealSample(Variants):
+    def test_ticket_links_follow_the_order_of_now_items_and_work_rows(self):
+        for page, expected in (
+            ("now", ["5012", "5017", "5011", "5021"]),
+            ("work", ["5011", "5012", "5013", "5016", "5017", "5018", "5021", "5022"]),
+        ):
+            with self.subTest(page=page):
+                self.assertEqual(re.findall(r'href="/ticket/(\d+)"', self.get(page)), expected)
+
+    def test_ticket_links_use_numbers_the_ticket_route_accepts(self):
+        for number in (0, -1, 1000000):
+            with self.subTest(number=number):
+                def change(manifest, both, plan):
+                    for launch in both["launches"]:
+                        if launch["ticket"] == 5011:
+                            launch["ticket"] = number
+
+                folder = self.folder(change)
+                for screen in ("now", "work"):
+                    page = self.get(screen, folder)
+                    self.assertIn('href="/ticket/5012"', page)
+                    self.assertNotIn(f'href="/ticket/{number}"', page)
+
     def test_now_shows_the_four_needs_longest_wait_first(self):
         page = self.get("now")
         text = text_of(page)
@@ -142,6 +164,15 @@ class TheRealSample(Variants):
 
 
 class VariantsOfNow(Variants):
+    def test_unmatched_pull_request_title_has_no_ticket_link(self):
+        def unmatch_pull(manifest, both, plan):
+            for launch in both["launches"]:
+                launch["prs"] = []
+
+        page = self.get("now", self.folder(unmatch_pull))
+        self.assertRegex(page, r'<h2>Import the seed list from a spreadsheet\s+<span class="num">PR 5041</span>')
+        self.assertEqual(re.findall(r'href="/ticket/(\d+)"', page), ["5012", "5017", "5021"])
+
     def clear_needs(self, manifest, both, plan):
         both["needs"] = []
         both["not_read"] = []
@@ -217,12 +248,13 @@ class VariantsOfWork(Variants):
         def no_plan(manifest, both, plan):
             manifest["reads"] = [r for r in manifest["reads"] if r["feed"] != "plan-view"]
 
-        text = text_of(self.get("work", self.folder(no_plan)))
+        page = self.get("work", self.folder(no_plan))
+        text = text_of(page)
         self.assertIn("Not in a lane", text)
         self.assertIn("Plan: not read yet.", text)
         self.assertNotIn("Showing the read from", text)
         self.assertNotIn("Seed catalogue", text)
-        self.assertIn("5011", text)
+        self.assertIn('<a href="/ticket/5011">5011</a>', page)
 
     def test_a_stale_work_read_puts_the_heading_in_the_past(self):
         def stale(manifest, both, plan):

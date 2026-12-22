@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.parse import urlencode
 
+import sample_fixtures as fx
 from werkzeug.datastructures import MultiDict
 
 from fell.core.access import safe_url
@@ -75,7 +76,7 @@ class AnswerPage(unittest.TestCase):
         self.assertIn(FORM, page)
         self.assertIn(text + "</textarea>", page)
         self.assertNotEqual(self.form_token(response), old_token)
-        for href in PageLinksAndClasses(page).hrefs - {"/now", "/work", "/assets/fell.css"}:
+        for href in PageLinksAndClasses(page).hrefs - {"/now", "/work", "/assets/fell.css", PAGE}:
             self.assertEqual(safe_url(href), href)
 
     def test_form_cookie_no_store_and_failed_read(self):
@@ -237,6 +238,100 @@ class AnswerPage(unittest.TestCase):
         self.assertNotIn("nothing was posted", body(response))
         self.assert_form_kept(self.post(token), 403, token)
         self.assertEqual(self.calls, [(5012, TEXT)])
+
+    def assert_refresh_uses_time_after_read(self, status):
+        now = NOW
+        reads = []
+
+        def read(number):
+            nonlocal now
+            reads.append(number)
+            value = fx.ticket_reads()[number]
+            if self.calls:
+                now += 5
+                value["read_at"] = "2031-03-05T12:00:03Z"
+                value["ticket"]["title"] = "Updated sample ticket"
+            return 0, value
+
+        client = app.create_app(
+            8420, app.Kept(), lambda: now, source="home", run_answer=self.run_answer, read_ticket=read,
+        ).test_client()
+        token = self.form(client=client)
+        reads.clear()
+        response = self.post(token, client=client)
+        self.assertEqual(response.status_code, status)
+        self.assertEqual(reads, [5012])
+        self.assertIn("Ticket <b>read at 12:00", body(response))
+        self.assertIn("Updated sample ticket", body(response))
+
+    def test_error_after_answer_uses_time_after_read(self):
+        self.end = AnswerStarted()
+        self.assert_refresh_uses_time_after_read(500)
+
+    def test_successful_answer_uses_time_after_read_pin(self):
+        self.assert_refresh_uses_time_after_read(200)
+
+    def test_cross_site_post_does_not_read_even_if_the_decision_raises(self):
+        token = self.form()
+        headers = (("Sec-Fetch-Site", "cross-site"),)
+        self.reads.clear()
+        for raises, status in ((False, 403), (True, 500)):
+            with self.subTest(raises=raises):
+                if raises:
+                    with patch.object(app, "decide_and_spend", side_effect=RuntimeError):
+                        response = self.post(token, headers=headers)
+                else:
+                    response = self.post(token, headers=headers)
+                self.assertEqual(self.reads, [])
+                self.assert_form_kept(response, status, token)
+                self.assertIn("opened from another site", body(response))
+                self.assertIn(f'href="{PAGE}"', body(response))
+        self.assertEqual(self.calls, [])
+
+    def test_cross_site_post_keeps_the_refusal_if_its_first_render_raises(self):
+        token = self.form()
+        self.reads.clear()
+        render_template = app.render_template
+        failures = [RuntimeError("Render failed")]
+
+        def render(*args, **kwargs):
+            if failures:
+                raise failures.pop()
+            return render_template(*args, **kwargs)
+
+        with patch.object(app, "decide_and_spend", side_effect=RuntimeError), \
+                patch.object(app, "render_template", side_effect=render):
+            response = self.post(token, headers=(("Sec-Fetch-Site", "cross-site"),))
+        self.assertEqual(self.reads, [])
+        self.assert_form_kept(response, 500, token)
+        self.assertIn("opened from another site", body(response))
+        self.assertIn(f'href="{PAGE}"', body(response))
+
+    def assert_read_error_after_answer(self, runner, message):
+        reads = []
+
+        def read(number):
+            reads.append(number)
+            if len(reads) > 1:
+                raise RuntimeError("Ticket read failed")
+            return self.read_ticket(number)
+
+        client = ticket_app(source="home", run_answer=runner, read_ticket=read).test_client()
+        token = self.form(client=client)
+        response = self.post(token, client=client)
+        self.assert_form_kept(response, 500, token)
+        self.assertEqual(reads, [5012, 5012])
+        self.assertIn(message, body(response))
+
+    def test_not_started_then_read_error_says_nothing_was_posted(self):
+        self.end = ("not_started", None, "", "")
+        self.assert_read_error_after_answer(self.run_answer, "nothing was posted by this request")
+
+    def test_missing_runner_then_read_error_says_nothing_was_posted_pin(self):
+        self.assert_read_error_after_answer(None, "nothing was posted by this request")
+
+    def test_started_then_read_error_reports_uncertainty(self):
+        self.assert_read_error_after_answer(self.run_answer, "not known to be posted")
 
     def test_every_refusal_says_the_answer_was_not_posted(self):
         self.assertIn("Your answer was not posted.", body(self.post(None)))

@@ -11,7 +11,7 @@
     "url": "https://github.com/sample-org/sample-home/issues/5012",
     "blocked_by": [],
     "blocks": [
-      {"number": 5013, "state": "open", "repository": "sample-org/sample-home", "url": "https://github.com/sample-org/sample-home/issues/5013"}
+      {"number": 5013, "title": "Show the sowing month on each seed", "state": "open", "repository": "sample-org/sample-home", "url": "https://github.com/sample-org/sample-home/issues/5013"}
     ],
     "pulls": []
   },

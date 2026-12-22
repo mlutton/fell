@@ -109,11 +109,16 @@ def decide_and_spend(facts, issued):
     return decision, remaining
 
 
+def answer_may_have_posted(end):
+    """Whether the command's end leaves open the possibility it posted."""
+    return end != "not_started"
+
+
 def answer_result(end, exit_code, out, err):
     """Return (kind, error line, link) from the script's end and streams."""
     error_lines = err.splitlines()
     line = error_lines[0][:ERROR_LINE_CHARACTERS] if error_lines else ""
-    if end == "not_started":
+    if not answer_may_have_posted(end):
         return "not_posted", line, None
     if end == "exited" and exit_code in (1, 2):
         return "refused", line, None

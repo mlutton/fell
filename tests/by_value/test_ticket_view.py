@@ -6,12 +6,24 @@ import sample_fixtures as fx
 from fell.core.picture import NOT_JSON, current_picture
 from fell.core.screens import now_view
 from fell.core.shapes import SAMPLE_KINDS, parse_time
-from fell.core.ticket import ticket_joins, ticket_number, ticket_view
+from fell.core.ticket import ticket_joins, ticket_number, ticket_read_problem, ticket_view
 
 NOW = parse_time("2031-03-05T12:00:00Z")
 
 
 class TicketView(unittest.TestCase):
+    def test_partial_exit_without_a_missing_part_is_refused_pin(self):
+        value = fx.ticket_reads()[5011]
+        self.assertEqual(ticket_read_problem((3, value), 5011, NOW), "exit 3 with nothing listed as not read")
+
+    def test_direct_waits_exclude_pr_needs_even_if_they_map_to_the_ticket_pin(self):
+        items = [
+            {"ticket_number": 5011, "kind": kind, "wait_text": None}
+            for kind in ("merge a pull request", "pull request, not checked", "answer a question")
+        ]
+        _, waits = ticket_joins(5011, {"good": None}, {"good": True}, {"items": items})
+        self.assertEqual(waits, [{"kind": "answer a question", "wait_text": None}])
+
     def test_number_checks_length_and_ascii_before_conversion(self):
         cases = (
             ("5012", 5012), ("1", 1), ("999999", 999999), ("", None),

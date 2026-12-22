@@ -5,7 +5,7 @@
 {% if href %}<a href="{{ href }}">{{ label }}</a>{% elif url %}{{ label }} ({{ url }}){% else %}{{ label }}{% endif -%}
 {%- endmacro %}
 {% macro related(rows, empty, prefix="") -%}
-{% for row in rows %}<span class="pull">{{ link(row.url, prefix ~ row.number) }}{% if row.state is not none %} {{ row.state }}{% endif %}</span>{% else %}{{ empty }}{% endfor %}
+{% for row in rows %}<span class="pull">{{ link(row.url, prefix ~ row.number) }}{% if row.title is defined %} {{ row.title }}{% endif %}{% if row.state is not none %} {{ row.state }}{% endif %}</span>{% else %}{{ empty }}{% endfor %}
 {%- endmacro %}
 {% macro written(entry, empty) -%}
 {% if entry is none %}<p class="sub">{{ empty }}</p>
@@ -17,7 +17,10 @@
 {%- endmacro %}
 {% block title %}{% if view.ticket %}{{ view.ticket.title }}{% else %}Ticket {{ view.number }}{% endif %}{% endblock %}
 {% block read %}
-<div class="read {{ {'fresh': 'ok', 'failed': 'failed'}.get(view.read_state, 'stale') }}" role="status">{{ m.feed_line("Ticket", view.read_state, view.read_at, view.attempt_at, view.read_age, view.problem, view.not_read) }}</div>
+<div class="read {{ {'fresh': 'ok', 'failed': 'failed'}.get(view.read_state, 'stale') }}" role="status">
+{{ m.feed_line("Ticket", view.read_state, view.read_at, view.attempt_at, view.read_age, view.problem, view.not_read, show_problem=view.read_refused) }}
+{% if view.read_refused %}<a href="/ticket/{{ view.number }}">Read this ticket</a>{% endif %}
+</div>
 <div class="read">{{ m.feed_line("Plan", work.plan_state, work.plan_read_at, work.plan_attempt_at, work.plan_read_age, work.plan_problem, []) }}</div>
 <div class="read">{{ m.feed_line("Work", work.read_state, work.read_at, work.attempt_at, work.read_age, work.problem, work.not_read) }}</div>
 {% endblock %}

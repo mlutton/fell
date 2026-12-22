@@ -25,6 +25,7 @@
 {% if view.ticket is none %}
 <div class="head"><p class="crumb"><a href="/work">Work</a> / Ticket {{ view.number }}</p>
 <h1>Ticket {{ view.number }}</h1><p class="sub">No read is available yet.</p></div>
+{% include "answer.html" %}
 {% else %}
 <div class="head">
 <p class="crumb text"><a href="/work">Work</a> / {{ view.ticket.title }}</p>
@@ -53,7 +54,10 @@
 <div><dt>Pull requests</dt><dd>{{ related(view.ticket.pulls, "None", "PR ") }}</dd></div>
 </dl>
 <div class="two">
+<div>
 <section class="stack"><h2>Newest comment</h2>{{ written(view.newest, "No comment is written yet.") }}</section>
+{% include "answer.html" %}
+</div>
 <section class="stack"><h2>Current scope</h2>{{ written(view.scope, "No scope is written yet.") }}</section>
 </div>
 {% endif %}

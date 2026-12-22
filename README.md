@@ -24,7 +24,7 @@ The tests alone: `python3 checks/run_tests.py`, in a virtual environment made as
 
 ## Running the pages
 
-Now, Work and Ticket are read-only pages for this machine. In a virtual environment that holds the requirements (see above):
+Now, Work and Ticket are available on this machine. In a virtual environment that holds the requirements (see above), start Fell with:
 
 ```
 FELL_SOURCE=sample python3 -m fell.shell.app serve
@@ -33,6 +33,8 @@ FELL_SOURCE=sample python3 -m fell.shell.app serve
 then open `http://localhost:8420/now`. `FELL_SOURCE` is `sample` (the folder `sample/`, with its own clock) or `home` (which also needs `FELL_HOME_CHECKOUT`, the folder of a Home checkout, whose `scripts/work-status` and `scripts/plan-view` are run every 3 minutes). `FELL_PORT` is 8420 unless set, from 1024 to 65535. The server listens on `127.0.0.1` only and answers 403 to a request whose `Host` header is not that address on that port. `python3 -m fell.shell.app page now` (or `page work`) prints one page and exits.
 
 Open `/ticket/<number>` for the ticket's question, state, newest comment and scope. `python3 -m fell.shell.app page ticket <number>` prints the same page. The sample reads the ticket file on request. With `FELL_SOURCE=home` the page shows a failed ticket read until the command that prints the ticket is available.
+
+Posting a Ticket answer is the only write and the only request that starts a command. In Home mode it runs the checkout’s answer command under `scripts/` and posts under your name. Sample mode shows what it would run. If Fell cannot confirm a post, check the ticket on GitHub before trying again.
 
 ## Commit hooks
 

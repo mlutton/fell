@@ -24,6 +24,7 @@ class TicketCommand(unittest.TestCase):
                 self.assertEqual(done.returncode, expected)
                 if expected == 0:
                     self.assertIn("Are names that differ only in capitals duplicates?", done.stdout)
+                    self.assertEqual(done.stdout.count('<form method="post" action="/ticket/5012/answer"'), 1)
                     self.assertEqual(done.stderr, "")
                 else:
                     self.assertEqual(done.stdout, "")

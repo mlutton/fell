@@ -1,0 +1,41 @@
+{% set href = answer.link|default(none)|safe_link %}
+{% if answer.kind == "posted" %}
+<section class="answer">
+<h2>Your answer is posted</h2>
+<div class="posted"><p class="text">{{ answer.text }}</p></div>
+{% if href %}<p><a href="{{ href }}">See the comment on ticket {{ view.number }} ↗</a></p>{% endif %}
+<p class="small">The ticket details above are from the latest read available to Fell.</p>
+</section>
+{% else %}
+<form method="post" action="/ticket/{{ view.number }}/answer" class="answer">
+{% if answer.kind == "show" %}
+<p>This is sample data, so nothing was posted.</p>
+<p><code>{{ answer.argv|join(" ") }}</code></p>
+{% elif answer.kind %}
+<div class="notposted" role="alert">
+{% if answer.kind == "unknown" %}
+<p><b>Your answer is not known to be posted.</b> Check the ticket on GitHub before you post it again.</p>
+{% if href %}<p><a href="{{ href }}">See the comment on ticket {{ view.number }} ↗</a></p>{% endif %}
+{% elif answer.kind == "not_posted" %}
+<p><b>Fell could not send your answer</b>, so nothing was posted by this request.</p>
+{% if not answer.message %}<p>Check that the Home checkout and answer command are available.</p>{% endif %}
+{% elif not (answer.message|default("")|trim) %}
+<p>The answer was refused. Check the ticket and try again.</p>
+{% endif %}
+{% if answer.message %}<p class="text">{{ answer.message }}</p>{% endif %}
+</div>
+{% endif %}
+<label for="answer">Your answer</label>
+<textarea id="answer" name="text">
+{{ answer.text if answer.text is string else "" }}</textarea>
+<input type="hidden" name="token" value="{{ token }}">
+<div class="row">
+<button class="btn" type="submit">Post answer</button>
+{% if sample_answer %}
+<span class="small">Nothing is posted on sample data.</span>
+{% else %}
+<span class="small">Posts a comment on ticket {{ view.number }} under your name. It can’t be edited here.</span>
+{% endif %}
+</div>
+</form>
+{% endif %}

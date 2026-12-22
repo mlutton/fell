@@ -51,7 +51,7 @@ from fell.core.source import HOME_READS, SOURCE_HOME, SOURCE_SAMPLE, sample_fold
 from fell.core.ticket import remember_ticket, ticket_joins, ticket_number, ticket_view
 from fell.shell.checkout import checkout_state
 from fell.shell.sample import (
-    ANSWER_RUN_SECONDS, SourceRefused, Unreadable, read_all, read_json, run_answer_in, run_command,
+    ANSWER_RUN_SECONDS, AnswerStarted, SourceRefused, Unreadable, read_all, read_json, run_answer_in, run_command,
     sample_ticket_reader,
 )
 
@@ -260,7 +260,7 @@ def create_app(port, kept, clock, design=DESIGN, *, read_ticket=_unread_ticket,
             abort(413)
         text = request.form.get("text")
         status = 200
-        run_returned = False
+        may_have_posted = False
         read_attempted = False
         read = _unread_ticket(requested)
         link = None
@@ -278,8 +278,12 @@ def create_app(port, kept, clock, design=DESIGN, *, read_ticket=_unread_ticket,
             if decision["kind"] == "run":
                 result = ("not_started", None, "", "")
                 if run_answer is not None:
-                    result = run_answer(requested, decision["text"])
-                    run_returned = True
+                    try:
+                        result = run_answer(requested, decision["text"])
+                    except AnswerStarted:
+                        may_have_posted = True
+                        raise
+                    may_have_posted = True
                 kind, message, link = answer_result(*result)
                 answer = {"kind": kind, "message": message, "link": link, "text": text}
             else:
@@ -289,7 +293,7 @@ def create_app(port, kept, clock, design=DESIGN, *, read_ticket=_unread_ticket,
             read = read_ticket(requested)
             return render_ticket(requested, read, clock(), answer), status
         except Exception:
-            answer = {"text": text, "link": link, **answer_failure(run_returned)}
+            answer = {"text": text, "link": link, **answer_failure(may_have_posted)}
             try:
                 now = clock()
             except Exception:

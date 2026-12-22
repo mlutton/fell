@@ -68,9 +68,9 @@ def repeated_fields(text_values, token_values):
     return None
 
 
-def answer_failure(run_returned):
-    """Describe an unexpected failure based on whether the runner had returned."""
-    if run_returned:
+def answer_failure(may_have_posted):
+    """Describe an unexpected failure by whether the command may have run."""
+    if may_have_posted:
         return {"kind": "unknown"}
     return {"kind": "not_posted", "message": "Reload the ticket and try again."}
 

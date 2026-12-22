@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 from fell.core import environment
 from fell.shell import app
-from fell.shell.sample import run_answer_in
+from fell.shell.sample import AnswerStarted, run_answer_in
 
 TEXT = "a \"quoted\" $(touch PWNED) ; `id` 'x' é\n"
 RECORD = """
@@ -82,6 +82,18 @@ class AnswerRun(unittest.TestCase):
                 end, exit_code, out, err = self.run_stand_in(self.checkout, 5)
                 self.assertEqual((end, exit_code, err), ("exited", code, "script detail\n"))
                 self.assert_record(out)
+
+    def test_a_file_left_beside_the_answer_keeps_the_result_and_is_removed(self):
+        self.script("(path.parent / 'left-behind').write_text('x')\n")
+        end, exit_code, out, _ = self.run_stand_in(self.checkout, 5)
+        self.assertEqual((end, exit_code), ("exited", 0))
+        self.assert_record(out)
+
+    def test_an_unexpected_error_after_the_start_is_raised_as_started(self):
+        self.script("")
+        with patch("fell.shell.sample._answer_output", side_effect=RuntimeError):
+            with self.assertRaises(AnswerStarted):
+                self.run_stand_in(self.checkout, 5)
 
     def test_missing_checkout_or_script_does_not_start(self):
         for checkout in (None, self.checkout):

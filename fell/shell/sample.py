@@ -1,4 +1,6 @@
-"""The sample data's command line and its reader: the shell around `fell.core`'s checks.
+"""The sample data's command line and its reader, and the one place that starts a process.
+
+`run_answer_in` builds the runner that posts a Ticket answer through the Home checkout's command.
 
     python3 -m fell.shell.sample check [DIR]    check the sample folder (default: FELL_SAMPLE_DIR, else `sample`)
     python3 -m fell.shell.sample source         print the source the setting FELL_SOURCE picks
@@ -29,6 +31,7 @@ back to Home.
 
 import json
 import os
+import shutil
 import signal
 import stat
 import subprocess
@@ -49,6 +52,10 @@ EXIT_OK, EXIT_PROBLEMS, EXIT_UNREADABLE, EXIT_USAGE = 0, 1, 2, 3
 
 class SourceRefused(Exception):
     """FELL_SOURCE is unset or not an allowed value; the message is the one line to show."""
+
+
+class AnswerStarted(Exception):
+    """An unexpected failure after the answer command started: it may have posted."""
 
 
 class Unreadable(Exception):
@@ -190,7 +197,8 @@ def _answer_output(data):
 
 
 def run_answer_in(checkout, limit_seconds):
-    """Build the runner for an answer. Once started, an interrupted run has an uncertain end."""
+    """Build the runner for an answer. An unexpected failure after the command started raises
+    AnswerStarted; one before it is raised as it is."""
     def run_answer(number, text):
         if not checkout:
             return "not_started", None, "", ""
@@ -227,15 +235,11 @@ def run_answer_in(checkout, limit_seconds):
                         raise
                 return "exited", process.returncode, _answer_output(out), _answer_output(err)
             finally:
-                try:
-                    os.unlink(file_path)
-                except FileNotFoundError:
-                    pass
-                finally:
-                    os.rmdir(folder)
-        except Exception:
+                # A cleanup failure must not replace a captured result.
+                shutil.rmtree(folder, ignore_errors=True)
+        except Exception as error:
             if process is not None:
-                return "timeout", None, "", ""
+                raise AnswerStarted from error
             raise
 
     return run_answer

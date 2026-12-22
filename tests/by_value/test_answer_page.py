@@ -12,6 +12,7 @@ from werkzeug.datastructures import MultiDict
 
 from fell.core.access import safe_url
 from fell.shell import app
+from fell.shell.sample import AnswerStarted
 from test_ticket_page import HOST, NOW, ROOT, PageLinksAndClasses, sample
 
 PAGE = "/ticket/5012"
@@ -227,6 +228,21 @@ class AnswerPage(unittest.TestCase):
         self.assertIn("nothing was posted by this request", body(response))
         self.assertEqual(self.calls, [(5012, TEXT)])
 
+    def test_an_error_after_the_script_started_is_500_and_not_known(self):
+        self.end = AnswerStarted()
+        token = self.form()
+        response = self.post(token)
+        self.assert_form_kept(response, 500, token)
+        self.assertIn("not known to be posted", body(response))
+        self.assertNotIn("nothing was posted", body(response))
+        self.assert_form_kept(self.post(token), 403, token)
+        self.assertEqual(self.calls, [(5012, TEXT)])
+
+    def test_every_refusal_says_the_answer_was_not_posted(self):
+        self.assertIn("Your answer was not posted.", body(self.post(None)))
+        self.end = ("exited", 1, "", "The answer is blank.")
+        self.assertIn("Your answer was not posted.", body(self.post(self.form())))
+
     def test_an_exception_after_the_run_leaves_the_token_spent(self):
         token = self.form()
         with patch.object(app, "answer_result", side_effect=RuntimeError):
@@ -349,7 +365,7 @@ class AnswerPage(unittest.TestCase):
         self.assertEqual(self.calls, [])
 
 
-class AnswerRoutePins(unittest.TestCase):
+class AnswerRoute(unittest.TestCase):
     def test_host_refusals_are_empty_pin(self):
         client = ticket_app().test_client()
         for host in ("evil.test", "localhost:9999"):

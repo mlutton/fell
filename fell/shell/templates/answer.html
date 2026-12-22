@@ -19,8 +19,9 @@
 {% elif answer.kind == "not_posted" %}
 <p><b>Fell could not send your answer</b>, so nothing was posted by this request.</p>
 {% if not answer.message %}<p>Check that the Home checkout and answer command are available.</p>{% endif %}
-{% elif not (answer.message|default("")|trim) %}
-<p>The answer was refused. Check the ticket and try again.</p>
+{% elif answer.kind == "refused" %}
+<p><b>Your answer was not posted.</b></p>
+{% if not (answer.message|default("")|trim) %}<p>The answer was refused. Check the ticket and try again.</p>{% endif %}
 {% endif %}
 {% if answer.message %}<p class="text">{{ answer.message }}</p>{% endif %}
 </div>

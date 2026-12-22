@@ -1,8 +1,9 @@
-"""Fell's Now, Work and Ticket screens, served to the machine they run on.
+"""Fell's Now, Work, Ticket and Answer log screens, served to the machine they run on.
 
     python3 -m fell.shell.app serve        serve the pages on 127.0.0.1 until stopped
     python3 -m fell.shell.app page now     print the Now page once to standard output
     python3 -m fell.shell.app page work    print the Work page once to standard output
+    python3 -m fell.shell.app page answers    print the Answer log page once to standard output
     python3 -m fell.shell.app page ticket <number>    print a Ticket page once to standard output
 
 Settings (the environment): `FELL_SOURCE` is `sample` or `home` (`fell.core.source`);
@@ -17,7 +18,7 @@ template marks a string safe. A poller (home only) fires `poll_once` every `POLL
 reads the two Home commands and the checkout, and keeps the result under a lock. Requests read
 what is kept and render the views. Posting a Ticket answer is the sole write and the sole request
 that starts a command, and only in Home mode. The sample feeds are read once at start, and its own
-`now` is the clock. Sample tickets are read on request.
+`now` is the clock. Sample tickets and the answer log are read on request.
 
 The server binds 127.0.0.1 only and answers 403, with no body, to any request whose `Host` header
 is not the machine's own address on the app's port. Exit codes:
@@ -44,11 +45,13 @@ from fell.core.access import host_allowed, safe_url
 from fell.core.answer import (
     answer_failure, answer_result, decide_and_spend, needs_new_browser, remember_token, repeated_fields,
 )
+from fell.core.answerlog import answer_log_view, log_folder
 from fell.core.picture import POLL_SECONDS, current_picture, remember
 from fell.core.screens import checkout_line, now_view, time_text, work_view
 from fell.core.shapes import KIND_BOTH, KIND_PLAN, SAMPLE_KINDS, parse_time
 from fell.core.source import HOME_READS, SOURCE_HOME, SOURCE_SAMPLE, sample_folder, source_of
 from fell.core.ticket import remember_ticket, ticket_joins, ticket_number, ticket_view
+from fell.shell.answerlog import read_answer_log
 from fell.shell.checkout import checkout_state
 from fell.shell.sample import (
     ANSWER_RUN_SECONDS, AnswerStarted, SourceRefused, Unreadable, read_all, read_json, run_answer_in, run_command,
@@ -62,9 +65,11 @@ ANSWER_BODY_BYTES = 130000
 TOKEN_CAP = 200
 TOKEN_RANDOM_BYTES = 24
 BROWSER_COOKIE = "fell_browser"
+ANSWERS_SEEN_COOKIE = "fell_answers_seen"
+ANSWERS_SEEN_SECONDS = 31536000
 RAW_HOST_HEADER = "fell.raw_host"
 EXIT_OK, EXIT_SETTING, EXIT_UNREADABLE, EXIT_USAGE = 0, 1, 2, 3
-USAGE = "usage: python3 -m fell.shell.app (serve | page now | page work | page ticket <number>)"
+USAGE = "usage: python3 -m fell.shell.app (serve | page now | page work | page ticket <number> | page answers)"
 
 
 def port_of(env):
@@ -150,16 +155,21 @@ def screens(kept, now):
     return now_screen, work_screen, checkout_line(commit, behind), picture
 
 
-def render_screen(name, kept, now):
+def render_screen(name, kept, now, *, answers_notice=None):
     """The HTML of the screen `name` (`now` or `work`); needs an application context."""
     now_screen, work_screen, line, _ = screens(kept, now)
     view = now_screen if name == "now" else work_screen
-    return render_template(f"{name}.html", page=name, view=view, nav_count=now_screen["count"], checkout=line)
+    return render_template(f"{name}.html", page=name, view=view, nav_count=now_screen["count"], checkout=line,
+                           answers_notice=answers_notice)
 
 
 def _unread_ticket(number):
     """The ticket source until the command that prints the ticket is available for Home."""
     return 1, None
+
+
+def _missing_log():
+    return "missing", b""
 
 
 def _header_values(name):
@@ -172,8 +182,8 @@ def _host_as_sent():
 
 
 def create_app(port, kept, clock, design=DESIGN, *, read_ticket=_unread_ticket,
-               source=SOURCE_SAMPLE, run_answer=None):
-    """The Flask app for `port` with a clock in whole seconds and a reader of ticket numbers."""
+               source=SOURCE_SAMPLE, run_answer=None, read_log=_missing_log):
+    """The Flask app for `port` with a clock in whole seconds and readers for tickets and the log."""
     app = Flask(__name__, static_folder=None)
     app.jinja_env.filters["safe_link"] = safe_url
     stylesheet = (design / "fell.css").read_bytes()
@@ -198,6 +208,9 @@ def create_app(port, kept, clock, design=DESIGN, *, read_ticket=_unread_ticket,
             response.headers["Cache-Control"] = "no-store"
         if g.get("new_browser"):
             response.set_cookie(BROWSER_COOKIE, g.new_browser, httponly=True, samesite="Strict", path="/")
+        if g.get("answers_seen") is not None:
+            response.set_cookie(ANSWERS_SEEN_COOKIE, str(g.answers_seen), max_age=ANSWERS_SEEN_SECONDS,
+                                httponly=True, samesite="Lax", path="/")
         return response
 
     @app.get("/")
@@ -206,11 +219,22 @@ def create_app(port, kept, clock, design=DESIGN, *, read_ticket=_unread_ticket,
 
     @app.get("/now")
     def now_page():
-        return render_screen("now", kept, clock())
+        now = clock()
+        view = answer_log_view(read_log(), request.cookies.get(ANSWERS_SEEN_COOKIE), now)
+        return render_screen("now", kept, now, answers_notice=view["notice"])
 
     @app.get("/work")
     def work_page():
         return render_screen("work", kept, clock())
+
+    @app.get("/answers")
+    def answers_page():
+        now = clock()
+        view = answer_log_view(read_log(), request.cookies.get(ANSWERS_SEEN_COOKIE), now)
+        now_screen, _, line, _ = screens(kept, now)
+        page = render_template("answers.html", page="answers", view=view, nav_count=now_screen["count"], checkout=line)
+        g.answers_seen = view["total"]
+        return page
 
     def render_ticket(requested, read, now, answer=None):
         nonlocal last_good, issued
@@ -347,7 +371,7 @@ def main(argv, env, out, err, run=run_server):
     """Run one command line; returns the exit code (see the module docstring). `run(app, host, port)`
     serves the app."""
     ticket_page = len(argv) == 3 and argv[:2] == ["page", "ticket"] and ticket_number(argv[2]) is not None
-    if not ticket_page and argv not in (["serve"], ["page", "now"], ["page", "work"]):
+    if not ticket_page and argv not in (["serve"], ["page", "now"], ["page", "work"], ["page", "answers"]):
         _say(err, USAGE)
         return EXIT_USAGE
     source, problem = source_of(env)
@@ -386,7 +410,9 @@ def main(argv, env, out, err, run=run_server):
         def clock():
             return sample_now
 
-    app = create_app(port, kept, clock, read_ticket=read_ticket, source=source, run_answer=run_answer)
+    folder = log_folder(env, source)
+    app = create_app(port, kept, clock, read_ticket=read_ticket, source=source, run_answer=run_answer,
+                     read_log=lambda: read_answer_log(folder))
     if argv[0] == "page":
         if poll is not None:
             poll()

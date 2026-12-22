@@ -28,4 +28,4 @@ class TicketCommand(unittest.TestCase):
                     self.assertEqual(done.stderr, "")
                 else:
                     self.assertEqual(done.stdout, "")
-                    self.assertEqual(done.stderr, "usage: python3 -m fell.shell.app (serve | page now | page work | page ticket <number>)\n")
+                    self.assertEqual(done.stderr, "usage: python3 -m fell.shell.app (serve | page now | page work | page ticket <number> | page answers)\n")

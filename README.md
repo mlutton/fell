@@ -24,7 +24,7 @@ The tests alone: `python3 checks/run_tests.py`, in a virtual environment made as
 
 ## Running the pages
 
-Now, Work and Ticket are available on this machine. In a virtual environment that holds the requirements (see above), start Fell with:
+Now, Work, Ticket and the Answer log are available on this machine. In a virtual environment that holds the requirements (see above), start Fell with:
 
 ```
 FELL_SOURCE=sample python3 -m fell.shell.app serve
@@ -35,6 +35,10 @@ then open `http://localhost:8420/now`. `FELL_SOURCE` is `sample` (the folder `sa
 Open `/ticket/<number>` for the ticket's question, state, newest comment and scope. `python3 -m fell.shell.app page ticket <number>` prints the same page. The sample reads the ticket file on request. With `FELL_SOURCE=home` the page shows a failed ticket read until the command that prints the ticket is available.
 
 Posting a Ticket answer is the only write and the only request that starts a command. In Home mode it runs the checkout’s answer command under `scripts/` and posts under your name. Sample mode shows what it would run. If Fell cannot confirm a post, check the ticket on GitHub before trying again.
+
+Now links to `/answers` and shows how many lines are new since you last opened the Answer log. The count compares the current number of lines with the last total saved in that browser. The page lists the lines newest first in reverse file order. Each valid line shows its time, links to the ticket and comment, and says how the answer was posted. A malformed line shows its text. `python3 -m fell.shell.app page answers` prints the page with all lines counted as new.
+
+In Home mode Fell reads `answers.log` from `FELL_STATE_DIR` when set. The fallbacks are `fell` under `XDG_STATE_HOME` and then `.local/state/fell` under `HOME`. Empty or relative settings are treated as unset. In sample mode the log comes from `FELL_SAMPLE_DIR`, which defaults to `sample`.
 
 ## Commit hooks
 

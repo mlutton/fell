@@ -299,7 +299,7 @@ class Manifest(unittest.TestCase):
 
     def test_sample_manifest_matches_the_real_folder(self):
         parsed = real_parsed()
-        files = {"README.md": ()}
+        files = {"README.md": (), "answers.log": ()}
         for kind, name in (("work-status-both", "work-status-both.json"), ("work-status-spend", "work-status-spend.json"),
                            ("plan-view", "plan-view.json")):
             files[name] = parsed[kind]
@@ -359,7 +359,7 @@ class SampleProblems(unittest.TestCase):
         files["notes.txt"] = ()
         problems, count = sample_problems(manifest, files)
         self.assertEqual(count, 4)
-        self.assertEqual(problems, ["notes.txt: unexpected file in the sample folder (only JSON files and README.md)"])
+        self.assertEqual(problems, ["notes.txt: unexpected file in the sample folder (only JSON files, README.md and answers.log)"])
 
     def test_a_kind_file_missing_from_the_files_is_a_shape_problem(self):
         files = fx.files()

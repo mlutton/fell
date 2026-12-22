@@ -64,7 +64,7 @@ class Loader(Folder):
         (self.folder / "extra.json").symlink_to(target)
         code, out, err = run(["check", str(self.folder)])
         self.assertEqual((code, err), (1, ""))
-        self.assertIn("extra.json/: unexpected file in the sample folder (only JSON files and README.md)", out)
+        self.assertIn("extra.json/: unexpected file in the sample folder (only JSON files, README.md and answers.log)", out)
 
     def test_still_the_good_sample_prints_its_one_line(self):
         self.assertEqual(run(["check", str(self.folder)]), (0, "sample ok: 5 reads, 0 problems\n", ""))

@@ -1,4 +1,4 @@
-"""Fell's Now, Work and Ticket screens, served read-only to the machine they run on.
+"""Fell's Now, Work and Ticket screens, served to the machine they run on.
 
     python3 -m fell.shell.app serve        serve the pages on 127.0.0.1 until stopped
     python3 -m fell.shell.app page now     print the Now page once to standard output
@@ -14,9 +14,10 @@ shows), `fell.core.picture` (what is kept and how fresh it is) and `fell.core.ac
 read the page, what may become a link). The templates in `templates/` only lay out what the core
 gave; their automatic escaping is what keeps a string from the data from becoming markup, and no
 template marks a string safe. A poller (home only) fires `poll_once` every `POLL_SECONDS`: it
-reads the two Home commands and the checkout, and keeps the result under a lock. A request reads
-what is kept and the clock, builds the views and renders: it starts no command. The sample feeds
-are read once at start, and its own `now` is the clock. Sample tickets are read on request.
+reads the two Home commands and the checkout, and keeps the result under a lock. Requests read
+what is kept and render the views. Posting a Ticket answer is the sole write and the sole request
+that starts a command, and only in Home mode. The sample feeds are read once at start, and its own
+`now` is the clock. Sample tickets are read on request.
 
 The server binds 127.0.0.1 only and answers 403, with no body, to any request whose `Host` header
 is not the machine's own address on the app's port. Exit codes:
@@ -30,26 +31,38 @@ is not the machine's own address on the app's port. Exit codes:
 
 import base64
 import os
+import secrets
 import sys
 import threading
 import time
 from pathlib import Path
 
-from flask import Flask, Response, abort, redirect, render_template, request
-from werkzeug.serving import make_server
+from flask import Flask, Response, abort, g, redirect, render_template, request
+from werkzeug.serving import WSGIRequestHandler, make_server
 
 from fell.core.access import host_allowed, safe_url
+from fell.core.answer import (
+    answer_failure, answer_result, decide_and_spend, needs_new_browser, remember_token, repeated_fields,
+)
 from fell.core.picture import POLL_SECONDS, current_picture, remember
 from fell.core.screens import checkout_line, now_view, time_text, work_view
 from fell.core.shapes import KIND_BOTH, KIND_PLAN, SAMPLE_KINDS, parse_time
-from fell.core.source import HOME_READS, SOURCE_HOME, sample_folder, source_of
+from fell.core.source import HOME_READS, SOURCE_HOME, SOURCE_SAMPLE, sample_folder, source_of
 from fell.core.ticket import remember_ticket, ticket_joins, ticket_number, ticket_view
 from fell.shell.checkout import checkout_state
-from fell.shell.sample import SourceRefused, Unreadable, read_all, read_json, run_command, sample_ticket_reader
+from fell.shell.sample import (
+    ANSWER_RUN_SECONDS, AnswerStarted, SourceRefused, Unreadable, read_all, read_json, run_answer_in, run_command,
+    sample_ticket_reader,
+)
 
 DESIGN = Path(__file__).resolve().parents[2] / "design"
 HOST = "127.0.0.1"
 DEFAULT_PORT = 8420
+ANSWER_BODY_BYTES = 130000
+TOKEN_CAP = 200
+TOKEN_RANDOM_BYTES = 24
+BROWSER_COOKIE = "fell_browser"
+RAW_HOST_HEADER = "fell.raw_host"
 EXIT_OK, EXIT_SETTING, EXIT_UNREADABLE, EXIT_USAGE = 0, 1, 2, 3
 USAGE = "usage: python3 -m fell.shell.app (serve | page now | page work | page ticket <number>)"
 
@@ -149,7 +162,17 @@ def _unread_ticket(number):
     return 1, None
 
 
-def create_app(port, kept, clock, design=DESIGN, *, read_ticket=_unread_ticket):
+def _header_values(name):
+    # WSGI combines repeat header lines with commas. Neither allowed header value contains one.
+    return tuple(value for line in request.headers.getlist(name) for value in line.split(","))
+
+
+def _host_as_sent():
+    return request.environ.get(RAW_HOST_HEADER, request.headers.get("Host"))
+
+
+def create_app(port, kept, clock, design=DESIGN, *, read_ticket=_unread_ticket,
+               source=SOURCE_SAMPLE, run_answer=None):
     """The Flask app for `port` with a clock in whole seconds and a reader of ticket numbers."""
     app = Flask(__name__, static_folder=None)
     app.jinja_env.filters["safe_link"] = safe_url
@@ -157,13 +180,25 @@ def create_app(port, kept, clock, design=DESIGN, *, read_ticket=_unread_ticket):
     font = base64.b64decode((design / "fonts" / "manrope.woff2.b64").read_bytes())
     ticket_lock = threading.Lock()
     last_good = {}
+    token_lock = threading.Lock()
+    issued = {}
 
     @app.before_request
     def only_this_machine():
-        # The header as sent: `request.host` falls back to the bind address when it is missing.
+        # `request.host` falls back to the bind address when the header is missing.
         if not host_allowed(request.headers.get("Host"), port):
             return Response("", status=403)
+        if request.endpoint == "ticket_answer" and not host_allowed(_host_as_sent(), port):
+            return Response("", status=403)
         return None
+
+    @app.after_request
+    def answer_headers(response):
+        if g.get("ticket_response"):
+            response.headers["Cache-Control"] = "no-store"
+        if g.get("new_browser"):
+            response.set_cookie(BROWSER_COOKIE, g.new_browser, httponly=True, samesite="Strict", path="/")
+        return response
 
     @app.get("/")
     def root():
@@ -177,23 +212,98 @@ def create_app(port, kept, clock, design=DESIGN, *, read_ticket=_unread_ticket):
     def work_page():
         return render_screen("work", kept, clock())
 
-    @app.get("/ticket/<number>", merge_slashes=False)
-    def ticket_page(number):
-        nonlocal last_good
-        requested = ticket_number(number)
-        if requested is None:
-            abort(404)
-        now = clock()
-        read = read_ticket(requested)
+    def render_ticket(requested, read, now, answer=None):
+        nonlocal last_good, issued
+        if answer is None:
+            answer = {}
+        token = None
+        if answer.get("kind") != "posted":
+            browser = request.cookies.get(BROWSER_COOKIE)
+            if needs_new_browser(browser):
+                browser = g.new_browser = g.get("new_browser") or secrets.token_urlsafe(TOKEN_RANDOM_BYTES)
+            token = secrets.token_urlsafe(TOKEN_RANDOM_BYTES)
         now_screen, work_screen, line, picture = screens(kept, now)
         plan, waits = ticket_joins(requested, picture[KIND_PLAN], picture[KIND_BOTH], now_screen)
         with ticket_lock:
             view = ticket_view(read, last_good.get(requested), plan, waits, now, number=requested)
             last_good = remember_ticket(last_good, requested, view["good_read"])
-        return render_template(
+        page = render_template(
             "ticket.html", page="ticket", view=view, work=work_screen,
             nav_count=now_screen["count"], checkout=line,
+            answer=answer, token=token, sample_answer=source == SOURCE_SAMPLE,
         )
+        if token is not None:
+            with token_lock:
+                issued = remember_token(issued.copy(), token, browser, requested, TOKEN_CAP)
+        return page
+
+    @app.get("/ticket/<number>", merge_slashes=False)
+    def ticket_page(number):
+        requested = ticket_number(number)
+        if requested is None:
+            abort(404)
+        g.ticket_response = True
+        now = clock()
+        return render_ticket(requested, read_ticket(requested), now)
+
+    @app.post("/ticket/<number>/answer", merge_slashes=False)
+    def ticket_answer(number):
+        nonlocal issued
+        requested = ticket_number(number)
+        if requested is None:
+            abort(404)
+        g.ticket_response = True
+        if request.mimetype != "application/x-www-form-urlencoded":
+            abort(415)
+        request.max_content_length = ANSWER_BODY_BYTES + 1
+        if len(request.get_data()) > ANSWER_BODY_BYTES:
+            abort(413)
+        text = request.form.get("text")
+        status = 200
+        may_have_posted = False
+        read_attempted = False
+        read = _unread_ticket(requested)
+        link = None
+        try:
+            decision = repeated_fields(tuple(request.form.getlist("text")), tuple(request.form.getlist("token")))
+            if decision is None:
+                facts = {
+                    "source": source, "number": requested, "port": port,
+                    "origin": _header_values("Origin"), "fetch_site": _header_values("Sec-Fetch-Site"),
+                    "host": _host_as_sent(), "cookie": request.cookies.get(BROWSER_COOKIE),
+                    "token": request.form.get("token"), "text": text,
+                }
+                with token_lock:
+                    decision, issued = decide_and_spend(facts, issued.copy())
+            if decision["kind"] == "run":
+                result = ("not_started", None, "", "")
+                if run_answer is not None:
+                    try:
+                        result = run_answer(requested, decision["text"])
+                    except AnswerStarted:
+                        may_have_posted = True
+                        raise
+                    may_have_posted = True
+                kind, message, link = answer_result(*result)
+                answer = {"kind": kind, "message": message, "link": link, "text": text}
+            else:
+                status = decision.get("status", 200)
+                answer = {"text": text, **decision}
+            read_attempted = True
+            read = read_ticket(requested)
+            return render_ticket(requested, read, clock(), answer), status
+        except Exception:
+            answer = {"text": text, "link": link, **answer_failure(may_have_posted)}
+            try:
+                now = clock()
+            except Exception:
+                now = whole_seconds()
+            try:
+                if not read_attempted:
+                    read = read_ticket(requested)
+                return render_ticket(requested, read, now, answer), 500
+            except Exception:
+                return render_ticket(requested, _unread_ticket(requested), now, answer), 500
 
     @app.get("/assets/fell.css")
     def css():
@@ -207,10 +317,19 @@ def create_app(port, kept, clock, design=DESIGN, *, read_ticket=_unread_ticket):
     return app
 
 
+class FellRequestHandler(WSGIRequestHandler):
+    def make_environ(self):
+        environ = super().make_environ()
+        # Werkzeug uses an absolute request target's authority as HTTP_HOST.
+        headers = self.headers.get_all("Host") or ()
+        environ[RAW_HOST_HEADER] = ",".join(headers) if headers else None
+        return environ
+
+
 def run_server(app, host, port):
     """Serve `app` on `host:port` until stopped, on the plain Werkzeug server: it starts nothing that
     restarts the process or lets a visitor run code, whatever the environment says."""
-    make_server(host, port, app, threaded=True).serve_forever()
+    make_server(host, port, app, threaded=True, request_handler=FellRequestHandler).serve_forever()
 
 
 def _say(stream, line):
@@ -246,8 +365,10 @@ def main(argv, env, out, err, run=run_server):
     kept = Kept()
     poll = None
     read_ticket = _unread_ticket
+    run_answer = None
     if source == SOURCE_HOME:
         run_home = run_home_in(checkout)
+        run_answer = run_answer_in(checkout, ANSWER_RUN_SECONDS)
 
         def poll():
             poll_once(env, run_home, lambda: checkout_state(checkout), kept, whole_seconds())
@@ -265,7 +386,7 @@ def main(argv, env, out, err, run=run_server):
         def clock():
             return sample_now
 
-    app = create_app(port, kept, clock, read_ticket=read_ticket)
+    app = create_app(port, kept, clock, read_ticket=read_ticket, source=source, run_answer=run_answer)
     if argv[0] == "page":
         if poll is not None:
             poll()

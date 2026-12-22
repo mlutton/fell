@@ -1,4 +1,6 @@
-"""The sample data's command line and its reader: the shell around `fell.core`'s checks.
+"""The sample data's command line and its reader, and the one place that starts a process.
+
+`run_answer_in` builds the runner that posts a Ticket answer through the Home checkout's command.
 
     python3 -m fell.shell.sample check [DIR]    check the sample folder (default: FELL_SAMPLE_DIR, else `sample`)
     python3 -m fell.shell.sample source         print the source the setting FELL_SOURCE picks
@@ -29,10 +31,14 @@ back to Home.
 
 import json
 import os
+import shutil
+import signal
 import stat
 import subprocess
 import sys
+import tempfile
 
+from fell.core.answer import answer_argv
 from fell.core.picture import NOT_JSON
 from fell.core.sample_check import sample_problems, ticket_file_digits
 from fell.core.shapes import FILE_OF_KIND, KIND_READS, SAMPLE_KINDS, plain_file_name, shape_problems
@@ -40,11 +46,16 @@ from fell.core.source import HOME_READS, SOURCE_HOME, sample_folder, source_of
 
 MAX_FILE_BYTES = 100000
 RUN_SECONDS = 120
+ANSWER_RUN_SECONDS = 300
 EXIT_OK, EXIT_PROBLEMS, EXIT_UNREADABLE, EXIT_USAGE = 0, 1, 2, 3
 
 
 class SourceRefused(Exception):
     """FELL_SOURCE is unset or not an allowed value; the message is the one line to show."""
+
+
+class AnswerStarted(Exception):
+    """An unexpected failure after the answer command started: it may have posted."""
 
 
 class Unreadable(Exception):
@@ -161,7 +172,7 @@ def run_command(argv, cwd=None, env=None):
     """(exit code, standard output text) of one command; (1, None) when it cannot start or runs too long.
 
     `cwd` is the folder it runs in and `env` the environment it gets, each `None` for the caller's own.
-    This is the only place in Fell that starts a process."""
+    Process starts are kept in this module."""
     try:
         done = subprocess.run(
             list(argv), capture_output=True, text=True, timeout=RUN_SECONDS, check=False, cwd=cwd, env=env
@@ -169,6 +180,69 @@ def run_command(argv, cwd=None, env=None):
     except (OSError, subprocess.SubprocessError):
         return (1, None)
     return (done.returncode, done.stdout)
+
+
+def _kill_answer_group(process):
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    except OSError:
+        process.kill()
+        raise
+
+
+def _answer_output(data):
+    return (data or b"").decode("utf-8", errors="replace")
+
+
+def run_answer_in(checkout, limit_seconds):
+    """Build the runner for an answer. An unexpected failure after the command started raises
+    AnswerStarted; one before it is raised as it is."""
+    def run_answer(number, text):
+        if not checkout:
+            return "not_started", None, "", ""
+        process = None
+        try:
+            folder = tempfile.mkdtemp()
+            file_path = os.path.join(folder, "answer")
+            try:
+                os.chmod(folder, 0o700)
+                descriptor = os.open(file_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                with os.fdopen(descriptor, "wb") as handle:
+                    os.fchmod(handle.fileno(), 0o600)
+                    handle.write(text.encode("utf-8"))
+                command, *arguments = answer_argv(number, file_path)
+                executable = os.path.join(os.path.abspath(checkout), "scripts", command)
+                try:
+                    process = subprocess.Popen(
+                        [executable, *arguments], cwd=checkout, stdin=subprocess.DEVNULL,
+                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
+                        env=os.environ,
+                    )
+                except OSError:
+                    return "not_started", None, "", ""
+                with process:
+                    try:
+                        out, err = process.communicate(timeout=limit_seconds)
+                    except subprocess.TimeoutExpired as error:
+                        _kill_answer_group(process)
+                        # Use what was captured before the limit. Closing the pipes avoids
+                        # waiting for another process to close an inherited pipe.
+                        return "timeout", None, _answer_output(error.output), _answer_output(error.stderr)
+                    except Exception:
+                        _kill_answer_group(process)
+                        raise
+                return "exited", process.returncode, _answer_output(out), _answer_output(err)
+            finally:
+                # A cleanup failure must not replace a captured result.
+                shutil.rmtree(folder, ignore_errors=True)
+        except Exception as error:
+            if process is not None:
+                raise AnswerStarted from error
+            raise
+
+    return run_answer
 
 
 def _parsed_or_not_json(text):

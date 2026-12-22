@@ -4,6 +4,7 @@
   "core_modules": [
     "access.py",
     "answer.py",
+    "answerlog.py",
     "environment.py",
     "picture.py",
     "sample_check.py",

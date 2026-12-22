@@ -17,6 +17,7 @@ These files are the data of Fell's made-up "sample project". They are written by
 | `plan-view.json` | the plan-view read, as JSON |
 | `reads.json` | a manifest of read attempts: which feed, when, the exit code, and the file (or null) |
 | `ticket-5011.json`, `ticket-5012.json`, `ticket-5033.json` | `ticket-view`, one ticket with its GitHub details, question, newest comment and scope |
+| `answers.log` | an answer log with posted answers and a malformed line |
 
 Each read has the `version` 1 shape that `fell/core/shapes.py` describes. The ticket files are read on request and use the manifest's clock. Everything in the sample is made up: ticket and pull request numbers run from 5000 to 5999, every repository is under `sample-org/`, and every date is in 2031.
 
@@ -28,7 +29,7 @@ The manifest gives a fixed `now`, so a test or a screen can tell a fresh read fr
 python3 -m fell.shell.sample check sample
 ```
 
-The command checks every file's shape, that the files agree with each other, that the manifest matches the polled reads, and that the sample still shows every case the screens need (a blocker of each kind, goals at different stages, three lanes, a pull request on another repository, a pull request that was not read, a limit line, and a fresh, a stale and a failed read). The ticket cases cover an open question, scope with a pull request, and a ticket with nothing written yet.
+The command checks the JSON files' shapes, that the files agree with each other, that the manifest matches the polled reads, and that the sample shows a blocker of each kind, goals at different stages, three lanes, a pull request on another repository, a pull request that was not read, a limit line, and a fresh, a stale and a failed read. The ticket cases cover an open question, scope with a pull request, and a ticket with nothing written yet. The Answer log page reads `answers.log` on request.
 
 ## Choosing the sample
 

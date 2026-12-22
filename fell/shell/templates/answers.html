@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Answer log{% endblock %}
+{% block read %}
+{% if view.problem is not none %}
+<div class="read failed" role="status"><b>{{ view.notice }}.</b> {{ view.problem }}</div>
+{% else %}
+<div class="read ok" role="status">Answer log read at {{ view.read_at }} (just now).</div>
+{% endif %}
+{% endblock %}
+{% block main %}
+<div class="head"><h1>Answer log</h1>{% if view.total is not none %}<p class="sub">{{ view.notice }}.</p>{% endif %}</div>
+{% if view.total == 0 %}
+<p>The answer log holds no lines.</p>
+{% elif view.rows %}
+<ol class="needs">
+{% for row in view.rows %}
+{% if row.via is defined %}
+{% set ticket_href = row.ticket_url|safe_link %}
+{% set comment_href = row.comment_url|safe_link %}
+<li class="need"><time class="small text" datetime="{{ row.time }}">{{ row.time }}</time><div class="what">
+<p>{% if ticket_href %}<a href="{{ ticket_href }}">Ticket {{ row.number }}</a>{% else %}Ticket {{ row.number }}{% endif %}</p>
+<p class="text">{% if comment_href %}<a href="{{ comment_href }}">{{ row.comment_url }}</a>{% else %}{{ row.comment_url }}{% endif %}</p>
+</div><p>via: {{ row.via }}</p></li>
+{% else %}
+<li class="need"><p class="kind">Malformed line</p><p class="text">{{ row.text }}</p></li>
+{% endif %}
+{% endfor %}
+</ol>
+{% endif %}
+{% endblock %}

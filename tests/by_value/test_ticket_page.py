@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 NOW = parse_time("2031-03-05T12:00:00Z")
 HOST = {"Host": "localhost:8420"}
 QUESTION = "Are names that differ only in capitals duplicates?"
-USAGE = "usage: python3 -m fell.shell.app (serve | page now | page work | page ticket <number>)\n"
+USAGE = "usage: python3 -m fell.shell.app (serve | page now | page work | page ticket <number> | page answers)\n"
 
 
 class PageLinksAndClasses(HTMLParser):

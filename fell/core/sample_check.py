@@ -15,6 +15,7 @@ The cases (`CASES`) are what the sample must be able to show; `coverage_problems
 that is missing by its id.
 """
 
+from fell.core.answerlog import LOG_NAME
 from fell.core.picture import current_picture
 from fell.core.shapes import (
     DIGITS, FILE_OF_KIND, KIND_BOTH, KIND_PLAN, KIND_READS, KIND_TICKET, SAMPLE_KINDS,
@@ -219,7 +220,7 @@ def manifest_problems(manifest, parsed_files):
     - exit 1 or 2 lists no file;
     - a file name is a bare name (no folder part, so it cannot leave the folder);
     - a JSON file of the folder that no read lists is a problem, and so is any file that is not
-      JSON other than `README.md`.
+      JSON other than `README.md` or `answers.log`.
     """
     problems = []
     now = parse_time(manifest.get("now"))
@@ -242,8 +243,8 @@ def manifest_problems(manifest, parsed_files):
         if ticket_file_digits(name) is not None:
             continue
         if isinstance(parsed_files[name], tuple):
-            if name != README_NAME:
-                problems.append(f"{name}: unexpected file in the sample folder (only JSON files and {README_NAME})")
+            if name not in (README_NAME, LOG_NAME):
+                problems.append(f"{name}: unexpected file in the sample folder (only JSON files, {README_NAME} and {LOG_NAME})")
         elif name not in listed:
             problems.append(f"{name}: a sample file that no read in reads.json lists")
     return problems

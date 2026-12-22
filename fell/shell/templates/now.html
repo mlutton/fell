@@ -5,6 +5,7 @@
 <div class="read {{ {'fresh': 'ok', 'failed': 'failed'}.get(view.read_state, 'stale') }}" role="status">{{ m.feed_line("Work", view.read_state, view.read_at, view.attempt_at, view.read_age, view.problem, view.not_read) }}</div>
 {% endblock %}
 {% block main %}
+<p class="small"><a href="/answers">{{ answers_notice }}</a></p>
 {% if view.mode == "unread" %}
 <div class="clear"><h1>No read to show yet</h1><p class="sub">This does not mean that nothing needs you. The next read runs within 3 minutes.</p></div>
 {% elif view.mode == "empty" and view.tense == "present" and view.all_clear %}

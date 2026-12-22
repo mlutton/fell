@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 SAMPLE = Path(__file__).resolve().parents[2] / "sample"
 TICKET_FILES = ("ticket-5011.json", "ticket-5012.json", "ticket-5033.json")
 JSON_FILES = ("work-status-both.json", "work-status-spend.json", "plan-view.json", *TICKET_FILES)
-ALL_FILES = JSON_FILES + ("reads.json", "README.md")
+ALL_FILES = JSON_FILES + ("reads.json", "README.md", "answers.log")
 
 # Built from parts: the private-text scan refuses the whole strings in any file of the repository.
 FORBIDDEN = (
@@ -91,9 +91,20 @@ def made_up_problems(value):
 
 class MadeUpNames(unittest.TestCase):
     def test_sample_names_are_made_up(self):
+        from fell.core.answerlog import answer_rows
+
         for name in JSON_FILES + ("reads.json",):
             with self.subTest(file=name):
                 self.assertEqual(made_up_problems(read(name)), [])
+        log = (SAMPLE / "answers.log").read_bytes()
+        for line in log.decode("utf-8").splitlines():
+            with self.subTest(line=line):
+                self.assertEqual(made_up_problems(line), [])
+        rows, problem = answer_rows(log)
+        self.assertIsNone(problem)
+        for row in rows:
+            if "number" in row:
+                self.assertTrue(LOW <= int(row["number"]) <= HIGH, row)
 
     def test_ticket_text_uses_sample_authors_and_owner_heading_without_number_references(self):
         for name in TICKET_FILES:

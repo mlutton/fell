@@ -209,7 +209,7 @@ def run_ticket_in(checkout, limit_seconds):
                 except subprocess.TimeoutExpired:
                     _kill_process_group(process)
                     return 1, None
-            return process.returncode, _parsed_or_not_json(out.decode("utf-8") if out else None)
+            return process.returncode, _parsed_or_not_json(out.decode("utf-8"))
         except (OSError, ValueError):
             return 1, None
 

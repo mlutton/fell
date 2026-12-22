@@ -330,7 +330,7 @@ class AnswerPage(unittest.TestCase):
     def test_missing_runner_then_read_error_says_nothing_was_posted_pin(self):
         self.assert_read_error_after_answer(None, "nothing was posted by this request")
 
-    def test_started_then_read_error_reports_uncertainty(self):
+    def test_started_then_read_error_reports_uncertainty_pin(self):
         self.assert_read_error_after_answer(self.run_answer, "not known to be posted")
 
     def test_every_refusal_says_the_answer_was_not_posted(self):

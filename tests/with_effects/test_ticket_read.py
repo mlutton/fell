@@ -137,6 +137,7 @@ sys.exit({exit_code})
             ("missing script", None, "exit 1"),
             ("exit", "sys.exit(1)", "exit 1"),
             ("text", "print('not JSON')", "not JSON"),
+            ("nothing printed", "sys.exit(0)", "not JSON"),
             ("duplicate key", """print('{"number": 5012, "number": 5011}')""", "not JSON"),
             ("NaN", """print('{"number": NaN}')""", "not JSON"),
             ("invalid UTF-8", r"sys.stdout.buffer.write(b'\xff')", "exit 1"),

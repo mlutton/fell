@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from html.parser import HTMLParser
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import sample_fixtures as fx
 from fell.core.access import safe_url
@@ -52,6 +52,15 @@ class TicketPage(unittest.TestCase):
         )
         self.assertEqual((result.status_code, result.data), (403, b""))
 
+    def test_effective_host_cannot_replace_a_bad_host_for_a_ticket_read(self):
+        reader = Mock(return_value=(0, fx.ticket_reads()[5012]))
+        client = app.create_app(8420, app.Kept(), lambda: NOW, source="home", read_ticket=reader).test_client()
+        for raw_host in (None, "other.test"):
+            with self.subTest(raw_host=raw_host):
+                response = client.get("/ticket/5012", headers=HOST, environ_overrides={app.RAW_HOST_HEADER: raw_host})
+                self.assertEqual((response.status_code, response.data), (403, b""))
+        reader.assert_not_called()
+
     def test_refused_paths_404_pin(self):
         client = app.create_app(8420, app.Kept(), lambda: NOW).test_client()
         paths = ("0", "abc", "-1", "+5", "05012", "1000000", "5012/", "7" * 7, "5" * 5000,
@@ -83,18 +92,80 @@ class TicketPage(unittest.TestCase):
                     self.assertEqual((code, err.getvalue()), (0, ""))
                     self.assertIn('class="read failed"', out.getvalue())
 
-    def test_home_route_uses_no_command_and_home_cli_polls(self):
+    def test_home_pages_use_the_reader_and_home_cli_polls(self):
         def exercise(flask_app, host, port):
             self.assert_failed(flask_app.test_client().get("/ticket/5012", headers=HOST))
 
         env = {"FELL_SOURCE": "home", "FELL_HOME_CHECKOUT": "sample"}
-        with patch.object(app, "start_poller"), patch.object(app, "poll_once") as poll:
+        reader = Mock(return_value=(1, None))
+        with patch.object(app, "start_poller"), patch.object(app, "poll_once") as poll, \
+                patch.object(app, "run_ticket_in", return_value=reader):
             self.assertEqual(app.main(["serve"], env, io.StringIO(), io.StringIO(), run=exercise), 0)
             poll.assert_not_called()
+            reader.assert_called_once_with(5012)
+            reader.reset_mock()
             out = io.StringIO()
             self.assertEqual(app.main(["page", "ticket", "5012"], env, out, io.StringIO()), 0)
             poll.assert_called_once()
+            reader.assert_called_once_with(5012)
             self.assertIn('class="read failed"', out.getvalue())
+
+    def test_get_takes_the_clock_after_the_read(self):
+        now = NOW
+
+        def read(number):
+            nonlocal now
+            now += 5
+            return 0, dict(fx.ticket_reads()[number], read_at="2031-03-05T12:00:03Z")
+
+        reader = Mock(side_effect=read)
+        page = sample_client(reader, lambda: now).get("/ticket/5012", headers=HOST).get_data(as_text=True)
+        reader.assert_called_once_with(5012)
+        self.assertIn("Ticket <b>read at 12:00", page)
+        self.assertIn("A sample ticket", page)
+
+    def test_get_only_reads_for_allowed_fetch_sites(self):
+        cases = (
+            ((), True), (("same-origin",), True), (("none",), True),
+            (("cross-site",), False), (("same-site",), False), (("other",), False),
+            (("",), False), (("same-origin", "same-origin"), False),
+        )
+        for sites, allowed in cases:
+            with self.subTest(sites=sites):
+                reader = Mock(return_value=(0, fx.ticket_reads()[5012]))
+                client = app.create_app(8420, app.Kept(), lambda: NOW, source="home", read_ticket=reader).test_client()
+                headers = [*HOST.items(), *(("Sec-Fetch-Site", value) for value in sites)]
+                response = client.get("/ticket/5012", headers=headers)
+                if allowed:
+                    reader.assert_called_once_with(5012)
+                    self.assertIn("A sample ticket", response.get_data(as_text=True))
+                    continue
+                reader.assert_not_called()
+                self.assert_failed(response)
+                first = client.get("/ticket/5012", headers=HOST).get_data(as_text=True)
+                self.assertIn("A sample ticket", first)
+                reader.reset_mock()
+                later = client.get("/ticket/5012", headers=headers)
+                reader.assert_not_called()
+                self.assertEqual(later.status_code, 200)
+                self.assertIn("A sample ticket", later.get_data(as_text=True))
+                for refused in (response, later):
+                    page = refused.get_data(as_text=True)
+                    self.assertIn('class="read failed"', page)
+                    self.assertIn("opened from another site", page)
+                    self.assertIn('href="/ticket/5012"', page)
+
+    def test_sample_ticket_shows_both_relation_titles(self):
+        page = sample_client().get("/ticket/5011", headers=HOST).get_data(as_text=True)
+        self.assertIn("Set up the seed catalogue", page)
+        self.assertIn("Add the compost bin count", page)
+
+    def test_relation_titles_are_escaped(self):
+        _, value = sample.sample_ticket_reader(ROOT / "sample")(5011)
+        value["ticket"]["blocked_by"][0]["title"] = "<script>x</script>"
+        page = sample_client(lambda number: (0, value)).get("/ticket/5011", headers=HOST).get_data(as_text=True)
+        self.assertIn("&lt;script&gt;x&lt;/script&gt;", page)
+        self.assertNotIn("<script>x</script>", page)
 
     def test_failed_attempt_shows_last_good_with_read_and_attempt_times(self):
         value = fx.ticket_reads()[5012]
@@ -134,7 +205,7 @@ class TicketPage(unittest.TestCase):
         value["ticket"].update(title=attack, labels=[attack], url="javascript:ticket")
         for section, scheme in (("blocked_by", "http://example.test/blocker"), ("blocks", "javascript:blocked")):
             value["ticket"][section] = [
-                {"number": 5013, "state": "open", "repository": fx.REPO, "url": scheme}
+                {"number": 5013, "title": "A related ticket", "state": "open", "repository": fx.REPO, "url": scheme}
             ]
         value["ticket"]["pulls"] = [fx.pull(5041, fx.REPO) | {"url": "http://example.test/pull"}]
         for section, url in (("scope", "http://example.test/scope"), ("newest", "javascript:newest"),

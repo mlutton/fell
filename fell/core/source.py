@@ -23,6 +23,11 @@ HOME_READS = (
 GOOD_EXITS = (0, 3)
 
 
+def ticket_argv(number):
+    """The command and its one argument for a validated ticket number."""
+    return ["ticket-view", str(number)]
+
+
 def source_of(env):
     """(source, None) for a good setting, else (None, one line naming the value and the allowed ones)."""
     value = env.get("FELL_SOURCE")

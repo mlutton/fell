@@ -19,6 +19,11 @@ def ticket_number(text):
     return int(text)
 
 
+def ticket_read_allowed(fetch_site):
+    """Whether the request's Sec-Fetch-Site values allow a ticket read."""
+    return fetch_site in ((), ("same-origin",), ("none",))
+
+
 def _plan_state(section, state_text, state):
     return {"section": section, "state_text": state_text, "mark": plan_mark(state)}
 
@@ -86,6 +91,8 @@ def _has_surrogate(value):
 
 def ticket_read_problem(read, number, now):
     """Why this read cannot be shown, or None when the page can use it."""
+    if read is None:
+        return "opened from another site"
     exit_code, value = read
     if exit_code not in GOOD_EXITS:
         return f"exit {exit_code}"
@@ -127,7 +134,8 @@ def ticket_view(read, last_good, plan_row, need_row, now, *, number=None):
     """The page for a read attempt at `now`, with the cached good read if the attempt fails.
 
     `number` is the requested number when there is one. The joined rows are lists, UNREAD or
-    None. `good_read` is the (read_at, value) of a successful attempt, for the shell to keep.
+    None. A `read` of None means the request was refused. `good_read` is the (read_at, value)
+    of a successful attempt, for the shell to keep.
     """
     problem = ticket_read_problem(read, number, now)
     if last_good is not None and parse_time(last_good[0]) > now:
@@ -148,6 +156,7 @@ def ticket_view(read, last_good, plan_row, need_row, now, *, number=None):
     return {
         "read_state": state, "read_at": at, "read_age": age_text(age) if age is not None else None,
         "attempt_at": time_text(now), "problem": problem, "good_read": good_read,
+        "read_refused": read is None,
         "not_read": value["not_read"] if value is not None else [],
         "number": value["number"] if value is not None else number,
         "ticket": ticket, "ticket_url": github,

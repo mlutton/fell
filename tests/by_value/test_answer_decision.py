@@ -2,6 +2,7 @@
 
 import unittest
 
+from fell.core import answer
 from fell.core.answer import (
     answer_argv, answer_result, answer_text, decide_and_spend, needs_new_browser, remember_token,
 )
@@ -130,6 +131,11 @@ class AnswerDecision(unittest.TestCase):
 
 
 class AnswerResult(unittest.TestCase):
+    def test_only_not_started_rules_out_a_post(self):
+        for end, expected in (("not_started", False), ("exited", True), ("timeout", True), ("other", True)):
+            with self.subTest(end=end):
+                self.assertEqual(answer.answer_may_have_posted(end), expected)
+
     def test_posted_requires_one_safe_github_url(self):
         url = "https://github.com/sample-org/sample-home/issues/5012#comment"
         for output in (url, url + "\n", url + "\r\n"):

@@ -152,7 +152,7 @@ PULL = _obj({
     "number": INT, "state": _opt(STR), "draft": _opt(BOOL), "opened": _opt(TIME), "ended": _opt(TIME),
     "url": STR, "repository": STR,
 })
-TICKET_RELATION = _obj({"number": INT, "state": STR, "repository": STR, "url": STR})
+TICKET_RELATION = _obj({"number": INT, "title": STR, "state": STR, "repository": STR, "url": STR})
 COMMENT_TEXT = {"url": STR, "created": TIME, "body": STR}
 LAUNCH = _obj({
     "ticket": INT, "closed": BOOL, "role": STR, "model": STR, "state": STR, "start": TIME, "end": _opt(TIME),

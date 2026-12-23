@@ -10,10 +10,10 @@
     "labels": ["seed catalogue"],
     "url": "https://github.com/sample-org/sample-home/issues/5011",
     "blocked_by": [
-      {"number": 5003, "state": "closed", "repository": "sample-org/sample-home", "url": "https://github.com/sample-org/sample-home/issues/5003"}
+      {"number": 5003, "title": "Set up the seed catalogue", "state": "closed", "repository": "sample-org/sample-home", "url": "https://github.com/sample-org/sample-home/issues/5003"}
     ],
     "blocks": [
-      {"number": 5034, "state": "open", "repository": "sample-org/sample-home", "url": "https://github.com/sample-org/sample-home/issues/5034"}
+      {"number": 5034, "title": "Add the compost bin count", "state": "open", "repository": "sample-org/sample-home", "url": "https://github.com/sample-org/sample-home/issues/5034"}
     ],
     "pulls": [
       {

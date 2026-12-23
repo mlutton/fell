@@ -16,9 +16,12 @@ read the page, what may become a link). The templates in `templates/` only lay o
 gave; their automatic escaping is what keeps a string from the data from becoming markup, and no
 template marks a string safe. A poller (home only) fires `poll_once` every `POLL_SECONDS`: it
 reads the two Home commands and the checkout, and keeps the result under a lock. Requests read
-what is kept and render the views. Posting a Ticket answer is the sole write and the sole request
-that starts a command, and only in Home mode. The sample feeds are read once at start, and its own
-`now` is the clock. Sample tickets and the answer log are read on request.
+what is kept and render the views. In Home mode Fell runs `ticket-view` for a Ticket GET, an
+answer POST that re-renders the Ticket page, or `page ticket <number>`. Each read has a limit of
+60 seconds. A request with Sec-Fetch-Site must send exactly one value of `same-origin` or `none`
+to read the ticket. Posting a Ticket answer runs the answer command in Home mode. The sample
+feeds are read once at start, and the sample's own `now` is the clock. Sample tickets and the
+answer log are read on request.
 
 The server binds 127.0.0.1 only and answers 403, with no body, to any request whose `Host` header
 is not the machine's own address on the app's port. Exit codes:
@@ -43,25 +46,27 @@ from werkzeug.serving import WSGIRequestHandler, make_server
 
 from fell.core.access import host_allowed, safe_url
 from fell.core.answer import (
-    answer_failure, answer_result, decide_and_spend, needs_new_browser, remember_token, repeated_fields,
+    answer_failure, answer_may_have_posted, answer_result, decide_and_spend, needs_new_browser, remember_token,
+    repeated_fields,
 )
 from fell.core.answerlog import answer_log_view, log_folder
 from fell.core.picture import POLL_SECONDS, current_picture, remember
 from fell.core.screens import checkout_line, now_view, time_text, work_view
 from fell.core.shapes import KIND_BOTH, KIND_PLAN, SAMPLE_KINDS, parse_time
 from fell.core.source import HOME_READS, SOURCE_HOME, SOURCE_SAMPLE, sample_folder, source_of
-from fell.core.ticket import remember_ticket, ticket_joins, ticket_number, ticket_view
+from fell.core.ticket import remember_ticket, ticket_joins, ticket_number, ticket_read_allowed, ticket_view
 from fell.shell.answerlog import read_answer_log
 from fell.shell.checkout import checkout_state
 from fell.shell.sample import (
     ANSWER_RUN_SECONDS, AnswerStarted, SourceRefused, Unreadable, read_all, read_json, run_answer_in, run_command,
-    sample_ticket_reader,
+    run_ticket_in, sample_ticket_reader,
 )
 
 DESIGN = Path(__file__).resolve().parents[2] / "design"
 HOST = "127.0.0.1"
 DEFAULT_PORT = 8420
 ANSWER_BODY_BYTES = 130000
+TICKET_RUN_SECONDS = 60
 TOKEN_CAP = 200
 TOKEN_RANDOM_BYTES = 24
 BROWSER_COOKIE = "fell_browser"
@@ -164,7 +169,7 @@ def render_screen(name, kept, now, *, answers_notice=None):
 
 
 def _unread_ticket(number):
-    """The ticket source until the command that prints the ticket is available for Home."""
+    """The default reader for an app without a ticket source."""
     return 1, None
 
 
@@ -186,6 +191,7 @@ def create_app(port, kept, clock, design=DESIGN, *, read_ticket=_unread_ticket,
     """The Flask app for `port` with a clock in whole seconds and readers for tickets and the log."""
     app = Flask(__name__, static_folder=None)
     app.jinja_env.filters["safe_link"] = safe_url
+    app.jinja_env.filters["ticket_number"] = ticket_number
     stylesheet = (design / "fell.css").read_bytes()
     font = base64.b64decode((design / "fonts" / "manrope.woff2.b64").read_bytes())
     ticket_lock = threading.Lock()
@@ -198,7 +204,7 @@ def create_app(port, kept, clock, design=DESIGN, *, read_ticket=_unread_ticket,
         # `request.host` falls back to the bind address when the header is missing.
         if not host_allowed(request.headers.get("Host"), port):
             return Response("", status=403)
-        if request.endpoint == "ticket_answer" and not host_allowed(_host_as_sent(), port):
+        if request.endpoint in ("ticket_page", "ticket_answer") and not host_allowed(_host_as_sent(), port):
             return Response("", status=403)
         return None
 
@@ -261,14 +267,19 @@ def create_app(port, kept, clock, design=DESIGN, *, read_ticket=_unread_ticket,
                 issued = remember_token(issued.copy(), token, browser, requested, TOKEN_CAP)
         return page
 
+    def read_requested_ticket(requested):
+        if not ticket_read_allowed(_header_values("Sec-Fetch-Site")):
+            return None
+        return read_ticket(requested)
+
     @app.get("/ticket/<number>", merge_slashes=False)
     def ticket_page(number):
         requested = ticket_number(number)
         if requested is None:
             abort(404)
         g.ticket_response = True
-        now = clock()
-        return render_ticket(requested, read_ticket(requested), now)
+        read = read_requested_ticket(requested)
+        return render_ticket(requested, read, clock())
 
     @app.post("/ticket/<number>/answer", merge_slashes=False)
     def ticket_answer(number):
@@ -307,27 +318,31 @@ def create_app(port, kept, clock, design=DESIGN, *, read_ticket=_unread_ticket,
                     except AnswerStarted:
                         may_have_posted = True
                         raise
-                    may_have_posted = True
+                may_have_posted = answer_may_have_posted(result[0])
                 kind, message, link = answer_result(*result)
                 answer = {"kind": kind, "message": message, "link": link, "text": text}
             else:
                 status = decision.get("status", 200)
                 answer = {"text": text, **decision}
             read_attempted = True
-            read = read_ticket(requested)
+            read = read_requested_ticket(requested)
             return render_ticket(requested, read, clock(), answer), status
         except Exception:
             answer = {"text": text, "link": link, **answer_failure(may_have_posted)}
+            if not read_attempted:
+                try:
+                    read = read_requested_ticket(requested)
+                except Exception:
+                    read = _unread_ticket(requested)
             try:
                 now = clock()
             except Exception:
                 now = whole_seconds()
             try:
-                if not read_attempted:
-                    read = read_ticket(requested)
                 return render_ticket(requested, read, now, answer), 500
             except Exception:
-                return render_ticket(requested, _unread_ticket(requested), now, answer), 500
+                failed_read = None if read is None else _unread_ticket(requested)
+                return render_ticket(requested, failed_read, now, answer), 500
 
     @app.get("/assets/fell.css")
     def css():
@@ -388,11 +403,11 @@ def main(argv, env, out, err, run=run_server):
         return EXIT_SETTING
     kept = Kept()
     poll = None
-    read_ticket = _unread_ticket
     run_answer = None
     if source == SOURCE_HOME:
         run_home = run_home_in(checkout)
         run_answer = run_answer_in(checkout, ANSWER_RUN_SECONDS)
+        read_ticket = run_ticket_in(checkout, TICKET_RUN_SECONDS)
 
         def poll():
             poll_once(env, run_home, lambda: checkout_state(checkout), kept, whole_seconds())

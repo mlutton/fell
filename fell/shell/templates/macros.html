@@ -1,6 +1,7 @@
 {#- The read line of one feed. `label` is `Work` or `Plan`; `state`, `read_at`, `attempt_at`, `read_age`,
     `problem` and `not_read` are the view's. A failed read of the first feed is the band; a failed
-    read of the second is a plain line (the page's class names which). -#}
+    read of the second is a plain line (the page's class names which). A failed read that still shows an
+    earlier one names its problem only with `show_problem`; with no earlier read it always does. -#}
 {% macro feed_line(label, state, read_at, attempt_at, read_age, problem, not_read, show_problem=false) -%}
 {%- set part -%}
 {%- if not_read %} In part: {{ not_read|join(", ") }} {{ "was" if not_read|length == 1 else "were" }} not read.{% endif -%}

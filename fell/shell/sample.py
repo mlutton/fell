@@ -1,6 +1,8 @@
 """The sample data's command line and its reader, and the one place that starts a process.
 
-`run_ticket_in` and `run_answer_in` build runners for the Home checkout's Ticket commands.
+`run_ticket_in` and `run_answer_in` build runners for the Home checkout's Ticket commands. Their commands
+start in sessions of their own, so a signal that stops Fell does not reach them: a `Stops` object records
+them, and ends or waits for them (the decisions are `fell.core.stopping`).
 
     python3 -m fell.shell.sample check [DIR]    check the sample folder (default: FELL_SAMPLE_DIR, else `sample`)
     python3 -m fell.shell.sample source         print the source the setting FELL_SOURCE picks
@@ -37,16 +39,21 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 
-from fell.core.answer import answer_argv
+from fell.core.answer import answer_argv, answer_result
 from fell.core.picture import NOT_JSON
 from fell.core.sample_check import sample_problems, ticket_file_digits
 from fell.core.shapes import FILE_OF_KIND, KIND_READS, SAMPLE_KINDS, plain_file_name, shape_problems
 from fell.core.source import HOME_READS, SOURCE_HOME, sample_folder, source_of, ticket_argv
+from fell.core.stopping import (
+    ANSWER, TICKET_READ, command_action, ended_line, killed_line, may_start, stops_after, waiting_line,
+)
 
 MAX_FILE_BYTES = 100000
 RUN_SECONDS = 120
 ANSWER_RUN_SECONDS = 300
+STOP_LOOK_SECONDS = 0.05
 EXIT_OK, EXIT_PROBLEMS, EXIT_UNREADABLE, EXIT_USAGE = 0, 1, 2, 3
 
 
@@ -192,26 +199,141 @@ def _kill_process_group(process):
         raise
 
 
-def run_ticket_in(checkout, limit_seconds):
+class _Running:
+    """One runner's entry in `Stops`: its command once started, and how it ended."""
+
+    def __init__(self, kind, number, limit_seconds):
+        self.kind, self.number, self.limit_seconds = kind, number, limit_seconds
+        self.process = None
+        self.result = None
+        self.killed = False
+        self.done = threading.Event()
+
+
+class Stops:
+    """The stops asked for and the runners now working.
+
+    `note` is the only thing a signal handler calls. It takes no lock, because the handler can run
+    inside a thread that holds it; it appends, so a signal that interrupts another is not lost.
+    """
+
+    def __init__(self):
+        self._signals = []
+        self._lock = threading.RLock()
+        self._running = []
+
+    def note(self, signal_name):
+        self._signals.append(signal_name)
+
+    @property
+    def count(self):
+        stops = 0
+        for name in tuple(self._signals):
+            stops = stops_after(stops, name)
+        return stops
+
+    def enter(self, kind, number, limit_seconds):
+        """A new entry, or None when a stop has begun."""
+        with self._lock:
+            if not may_start(self.count):
+                return None
+            entry = _Running(kind, number, limit_seconds)
+            self._running.append(entry)
+            return entry
+
+    def start(self, entry, launch):
+        """Start the entry's command and record it, or None when a stop has begun. The check, the start and
+        the record share the lock that `finish` takes, so a command that started is never missed."""
+        with self._lock:
+            if not may_start(self.count):
+                return None
+            entry.process = launch()
+            return entry.process
+
+    def leave(self, entry):
+        with self._lock:
+            self._running.remove(entry)
+        entry.done.set()
+
+    def _kill(self, entry):
+        with self._lock:
+            process = entry.process
+            # A collected process's id may belong to another process by now.
+            if process is None or process.returncode is not None or entry.killed:
+                return
+            try:
+                _kill_process_group(process)
+            except OSError:
+                return
+            entry.killed = True
+
+    def finish(self, err):
+        """After a stop has begun: kill each command the core says to kill, wait for every answer runner to
+        return, and say on `err` how each answer ended. A line that cannot be written stops nothing."""
+        with self._lock:
+            entries = list(self._running)
+        for entry in entries:
+            if command_action(entry.kind, self.count) == "kill":
+                self._kill(entry)
+        waiting = [entry for entry in entries if entry.kind == ANSWER]
+        if waiting and command_action(ANSWER, self.count) == "wait":
+            _say_if_possible(err, waiting_line(max(entry.limit_seconds for entry in waiting)))
+        while waiting:
+            if command_action(ANSWER, self.count) == "kill":
+                for entry in waiting:
+                    self._kill(entry)
+            waiting[0].done.wait(STOP_LOOK_SECONDS)
+            for entry in [entry for entry in waiting if entry.done.is_set()]:
+                waiting.remove(entry)
+                _say_if_possible(err, _end_of(entry))
+
+
+def _end_of(entry):
+    """The report line for an answer runner that has returned."""
+    if entry.killed:
+        return killed_line(entry.number)
+    if entry.result is not None:
+        kind, message, link = answer_result(*entry.result)
+    else:
+        kind, message, link = "not_posted" if entry.process is None else "unknown", "", None
+    return ended_line(entry.number, kind, message, link)
+
+
+def run_ticket_in(checkout, limit_seconds, stops=None):
     """Build a ticket reader returning (exit code, parsed output), or (1, None) when the
-    command cannot start, exceeds the limit in seconds, or prints bytes that are not UTF-8."""
+    command cannot start, exceeds the limit in seconds, prints bytes that are not UTF-8, or a stop
+    has begun."""
+    stops = Stops() if stops is None else stops
+
     def read_ticket(number):
         command, *arguments = ticket_argv(number)
+        entry = stops.enter(TICKET_READ, number, limit_seconds)
+        if entry is None:
+            return 1, None
         try:
             executable = os.path.join(os.path.abspath(checkout), "scripts", command)
-            with subprocess.Popen(
+            process = stops.start(entry, lambda: subprocess.Popen(
                 [executable, *arguments], cwd=checkout, stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
                 env=os.environ,
-            ) as process:
+            ))
+            if process is None:
+                return 1, None
+            with process:
                 try:
                     out, _ = process.communicate(timeout=limit_seconds)
                 except subprocess.TimeoutExpired:
                     _kill_process_group(process)
                     return 1, None
+                except BaseException:
+                    # Under `page` a stop interrupts this thread here.
+                    _kill_process_group(process)
+                    raise
             return process.returncode, _parsed_or_not_json(out.decode("utf-8"))
         except (OSError, ValueError):
             return 1, None
+        finally:
+            stops.leave(entry)
 
     return read_ticket
 
@@ -220,12 +342,25 @@ def _answer_output(data):
     return (data or b"").decode("utf-8", errors="replace")
 
 
-def run_answer_in(checkout, limit_seconds):
+def run_answer_in(checkout, limit_seconds, stops=None):
     """Build the runner for an answer. An unexpected failure after the command started raises
-    AnswerStarted; one before it is raised as it is."""
+    AnswerStarted; one before it is raised as it is. Once a stop has begun it gives `not_started`."""
+    stops = Stops() if stops is None else stops
+
     def run_answer(number, text):
         if not checkout:
             return "not_started", None, "", ""
+        # Entered before the folder is made, so a stop waits until the folder is removed.
+        entry = stops.enter(ANSWER, number, limit_seconds)
+        if entry is None:
+            return "not_started", None, "", ""
+        try:
+            entry.result = run_entered(entry, number, text)
+            return entry.result
+        finally:
+            stops.leave(entry)
+
+    def run_entered(entry, number, text):
         process = None
         try:
             folder = tempfile.mkdtemp()
@@ -239,12 +374,14 @@ def run_answer_in(checkout, limit_seconds):
                 command, *arguments = answer_argv(number, file_path)
                 executable = os.path.join(os.path.abspath(checkout), "scripts", command)
                 try:
-                    process = subprocess.Popen(
+                    process = stops.start(entry, lambda: subprocess.Popen(
                         [executable, *arguments], cwd=checkout, stdin=subprocess.DEVNULL,
                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
                         env=os.environ,
-                    )
+                    ))
                 except OSError:
+                    return "not_started", None, "", ""
+                if process is None:
                     return "not_started", None, "", ""
                 with process:
                     try:
@@ -339,6 +476,15 @@ def _say(stream, line):
     except (LookupError, UnicodeError):
         safe = line.encode("ascii", "backslashreplace").decode("ascii")
     stream.write(safe + "\n")
+
+
+def _say_if_possible(stream, line):
+    """`_say`, for a stream whose terminal or reader may be gone."""
+    try:
+        _say(stream, line)
+        stream.flush()
+    except (AttributeError, OSError, ValueError):
+        pass
 
 
 def main(argv, env, out, err):

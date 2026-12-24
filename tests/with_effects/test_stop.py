@@ -45,6 +45,10 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+if Path("leader-ends").exists():
+    child = subprocess.Popen([sys.executable, "-B", "-c", "import time; time.sleep(30)"], env=os.environ)
+    Path(f"read-{os.getpid()}.pids").write_text(f"{os.getpid()} {child.pid}")
+    sys.exit(0)
 if Path("quick").exists():
     value = VALUE
     value["read_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -274,6 +278,26 @@ class TicketRead(StopTest):
                 for pid in pids:
                     self.assert_dead(pid)
 
+    def test_a_read_whose_first_process_ended_is_killed(self):
+        """The first process has ended and a child in its group holds the output open."""
+        (self.checkout / "leader-ends").touch()
+        for arguments, number in ((("page", "ticket", "5012"), signal.SIGTERM), (("serve",), signal.SIGINT)):
+            with self.subTest(command=arguments[0]):
+                for path in self.checkout.glob("read-*.pids"):
+                    path.unlink()
+                self.start(arguments)
+                if arguments == ("serve",):
+                    leader, child = self.start_read()
+                else:
+                    files = self.wait_for(lambda: list(self.checkout.glob("read-*.pids")), "a ticket read")
+                    self.wait_for(lambda: len(files[0].read_text().split()) == 2, "the read's ids")
+                    leader, child = [int(text) for text in files[0].read_text().split()]
+                stat = Path(f"/proc/{leader}/stat")
+                self.wait_for(lambda: stat.read_text().rsplit(")", 1)[1].split()[0] == "Z", "the first process to end")
+                self.send(number)
+                self.ends()
+                self.assert_dead(child)
+
     def test_serve_kills_two_reads(self):
         self.start()
         self.start_read()
@@ -457,6 +481,15 @@ class Pins(StopTest):
                 self.wait_for((self.checkout / "polling").exists, "the poll")
                 self.send(number)
                 self.assertNotEqual(self.ends(), 0)
+
+    def test_pins_a_page_that_cannot_be_printed_says_why(self):
+        self.env.update(FELL_SOURCE="sample", FELL_SAMPLE_DIR=str(ROOT / "sample"))
+        with open("/dev/full", "w") as full:
+            done = subprocess.run(
+                [sys.executable, "-B", "-m", "fell.shell.app", "page", "now"], cwd=ROOT, env=self.env,
+                stdout=full, stderr=subprocess.PIPE, encoding="utf-8", timeout=10, check=False)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("No space left on device", done.stderr)
 
     def serve_in_process(self, run):
         with patch.dict(os.environ, self.env, clear=True), patch.object(app, "start_poller"):

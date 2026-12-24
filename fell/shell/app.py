@@ -25,8 +25,8 @@ feeds are read once at start, and the sample's own `now` is the clock. Sample ti
 answer log are read on request.
 
 SIGINT, SIGTERM and SIGHUP stop `serve` and `page`, unless the signal was ignored when Fell started.
-A running ticket read is killed at once, with its process group, and no command starts after a stop
-begins. A running answer is waited for, under its own limit, while no new connection is accepted;
+A running ticket read is killed at once, with its process group, and no ticket read or answer command
+starts after a stop begins (the poller's read-only commands are not covered). A running answer is waited for, under its own limit, while no new connection is accepted;
 standard error says that Fell is waiting and how each answer ended. A SIGINT or SIGTERM after the first
 stop kills the answer's group; a SIGHUP after it changes nothing. SIGKILL and SIGQUIT are not handled.
 
@@ -502,7 +502,7 @@ def _run_command_line(argv, env, out, err, run, source, port, checkout, ticket_p
 
 
 def _settle_stderr():
-    """Point standard error at the null device once everything is said. When its reader is gone, buffered
+    """After a stop, point standard error at the null device once everything is said. When its reader is gone, buffered
     text (a request's log line, from a thread still running) would otherwise fail again at interpreter exit
     and make the exit status 120."""
     try:
@@ -519,5 +519,8 @@ def _settle_stderr():
 
 if __name__ == "__main__":
     status = main(sys.argv[1:], os.environ, sys.stdout, sys.stderr)
-    _settle_stderr()
+    # Only a stopped run: `serve` ends with 0 only when stopped. Elsewhere standard error must stay, to say
+    # why a page could not be printed.
+    if status == EXIT_STOPPED or (sys.argv[1:] == ["serve"] and status == EXIT_OK):
+        _settle_stderr()
     sys.exit(status)

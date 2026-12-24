@@ -256,17 +256,20 @@ class Stops:
         entry.done.set()
 
     def kill(self, entry):
-        """Kill the group of the entry's command, when it has one that is not yet collected."""
+        """Kill the group of the entry's command, when it has one. A command's first process may have ended,
+        even been collected, while others of its group run on; the group is killed all the same. `killed`
+        is set only when the first process was still uncollected, so an answer that had ended is not
+        reported as ended by Fell."""
         with self._lock:
             process = entry.process
-            # A collected process's id may belong to another process by now.
-            if process is None or process.returncode is not None or entry.killed:
+            if process is None or entry.killed:
                 return
+            uncollected = process.returncode is None
             try:
                 _kill_process_group(process)
             except OSError:
                 return
-            entry.killed = True
+            entry.killed = uncollected
 
     def finish(self, err):
         """After a stop has begun: kill each command the core says to kill, wait for every answer runner to

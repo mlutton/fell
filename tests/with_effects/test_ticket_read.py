@@ -1,5 +1,6 @@
 """Read tickets through stand-in commands in a temporary checkout."""
 
+import contextlib
 import ctypes
 import io
 import json
@@ -97,8 +98,8 @@ sys.exit({exit_code})
 
     def test_relative_checkout_runs_the_same_command(self):
         self.print_ticket()
-        with patch.dict(os.environ, self.env, clear=True):
-            code, value = sample.run_ticket_in(os.path.relpath(self.checkout), 10)(5012)
+        with patch.dict(os.environ, self.env, clear=True), contextlib.chdir(self.checkout.parent):
+            code, value = sample.run_ticket_in(self.checkout.name, 10)(5012)
         self.assertEqual(code, 0)
         self.assertEqual(value["ticket"]["title"], TITLE)
         self.assert_runs()

@@ -19,23 +19,32 @@ reads the two Home commands and the checkout, and keeps the result under a lock.
 what is kept and render the views. In Home mode Fell runs `ticket-view` for a Ticket GET, an
 answer POST that re-renders the Ticket page, or `page ticket <number>`. Each read has a limit of
 60 seconds. A request with Sec-Fetch-Site must send exactly one value of `same-origin` or `none`
-to read the ticket. Posting a Ticket answer runs the answer command in Home mode. The sample
+to read the ticket. `HEAD` starts the read as `GET` does, so "a Ticket GET" here means `GET` or `HEAD`.
+Posting a Ticket answer runs the answer command in Home mode. The sample
 feeds are read once at start, and the sample's own `now` is the clock. Sample tickets and the
 answer log are read on request.
+
+SIGINT, SIGTERM and SIGHUP stop `serve` and `page`, unless the signal was ignored when Fell started.
+A running ticket read is killed at once, with its process group, and no ticket read or answer command
+starts after a stop begins (the poller's read-only commands are not covered). A running answer is waited for, under its own limit, while no new connection is accepted;
+standard error says that Fell is waiting and how each answer ended. A SIGINT or SIGTERM after the first
+stop kills the answer's group; a SIGHUP after it changes nothing. SIGKILL and SIGQUIT are not handled.
 
 The server binds 127.0.0.1 only and answers 403, with no body, to any request whose `Host` header
 is not the machine's own address on the app's port. Exit codes:
 
-- 0: ok
+- 0: ok, and `serve` stopped by a signal
 - 1: FELL_SOURCE is unset or not allowed; `home` without FELL_HOME_CHECKOUT; FELL_PORT is bad; the
   port cannot be listened on (one line on standard error)
 - 2: the sample cannot be read (one line on standard error)
 - 3: usage
+- 4: `page` was stopped by a signal
 """
 
 import base64
 import os
 import secrets
+import signal
 import sys
 import threading
 import time
@@ -58,8 +67,8 @@ from fell.core.ticket import remember_ticket, ticket_joins, ticket_number, ticke
 from fell.shell.answerlog import read_answer_log
 from fell.shell.checkout import checkout_state
 from fell.shell.sample import (
-    ANSWER_RUN_SECONDS, AnswerStarted, SourceRefused, Unreadable, read_all, read_json, run_answer_in, run_command,
-    run_ticket_in, sample_ticket_reader,
+    ANSWER_RUN_SECONDS, AnswerStarted, SourceRefused, Stops, Unreadable, read_all, read_json, run_answer_in,
+    run_command, run_ticket_in, sample_ticket_reader,
 )
 
 DESIGN = Path(__file__).resolve().parents[2] / "design"
@@ -73,7 +82,8 @@ BROWSER_COOKIE = "fell_browser"
 ANSWERS_SEEN_COOKIE = "fell_answers_seen"
 ANSWERS_SEEN_SECONDS = 31536000
 RAW_HOST_HEADER = "fell.raw_host"
-EXIT_OK, EXIT_SETTING, EXIT_UNREADABLE, EXIT_USAGE = 0, 1, 2, 3
+EXIT_OK, EXIT_SETTING, EXIT_UNREADABLE, EXIT_USAGE, EXIT_STOPPED = 0, 1, 2, 3, 4
+STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 USAGE = "usage: python3 -m fell.shell.app (serve | page now | page work | page ticket <number> | page answers)"
 
 
@@ -401,13 +411,55 @@ def main(argv, env, out, err, run=run_server):
     if source == SOURCE_HOME and not checkout:
         _say(err, "fell: FELL_SOURCE is 'home' but FELL_HOME_CHECKOUT is not set; set it to the folder of a Home checkout")
         return EXIT_SETTING
+    stops = Stops()
+    previous = {}
+    armed, interrupted = True, False
+
+    def on_signal(number, frame):
+        nonlocal interrupted
+        # Noted before anything is decided, so a signal that interrupts this handler cannot lose it.
+        stops.note(signal.Signals(number).name)
+        # The main thread is interrupted once: a later stop must not cut a kill or a wait short.
+        if armed and not interrupted:
+            interrupted = True
+            raise KeyboardInterrupt
+
+    try:
+        try:
+            if threading.current_thread() is threading.main_thread():
+                for number in STOP_SIGNALS:
+                    handler = signal.getsignal(number)
+                    if handler not in (signal.SIG_IGN, None):
+                        previous[number] = handler
+                        signal.signal(number, on_signal)
+            code = _run_command_line(argv, env, out, err, run, source, port, checkout, ticket_page, stops)
+        finally:
+            armed = False
+    except KeyboardInterrupt:
+        if not stops.count:
+            raise
+    finally:
+        armed = False
+        try:
+            if stops.count:
+                stops.finish(err)
+        finally:
+            for number, handler in previous.items():
+                signal.signal(number, handler)
+    if stops.count:
+        return EXIT_OK if argv == ["serve"] else EXIT_STOPPED
+    return code
+
+
+def _run_command_line(argv, env, out, err, run, source, port, checkout, ticket_page, stops):
+    """The work of one checked command line, run while `main` holds the stop handlers."""
     kept = Kept()
     poll = None
     run_answer = None
     if source == SOURCE_HOME:
         run_home = run_home_in(checkout)
-        run_answer = run_answer_in(checkout, ANSWER_RUN_SECONDS)
-        read_ticket = run_ticket_in(checkout, TICKET_RUN_SECONDS)
+        run_answer = run_answer_in(checkout, ANSWER_RUN_SECONDS, stops)
+        read_ticket = run_ticket_in(checkout, TICKET_RUN_SECONDS, stops)
 
         def poll():
             poll_once(env, run_home, lambda: checkout_state(checkout), kept, whole_seconds())
@@ -449,5 +501,26 @@ def main(argv, env, out, err, run=run_server):
     return EXIT_OK
 
 
+def _settle_stderr():
+    """After a stop, point standard error at the null device once everything is said. When its reader is gone, buffered
+    text (a request's log line, from a thread still running) would otherwise fail again at interpreter exit
+    and make the exit status 120."""
+    try:
+        sys.stderr.flush()
+    except (AttributeError, OSError, ValueError):
+        pass
+    try:
+        null = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(null, sys.stderr.fileno())
+        os.close(null)
+    except (AttributeError, OSError, ValueError):
+        pass
+
+
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:], os.environ, sys.stdout, sys.stderr))
+    status = main(sys.argv[1:], os.environ, sys.stdout, sys.stderr)
+    # Only a stopped run: `serve` ends with 0 only when stopped. Elsewhere standard error must stay, to say
+    # why a page could not be printed.
+    if status == EXIT_STOPPED or (sys.argv[1:] == ["serve"] and status == EXIT_OK):
+        _settle_stderr()
+    sys.exit(status)

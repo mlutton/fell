@@ -11,6 +11,7 @@
     "screens.py",
     "shapes.py",
     "source.py",
+    "stopping.py",
     "ticket.py"
   ],
   "allowed_names": {

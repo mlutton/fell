@@ -41,13 +41,13 @@ import sys
 import tempfile
 import threading
 
-from fell.core.answer import answer_argv, answer_result
+from fell.core.answer import answer_argv
 from fell.core.picture import NOT_JSON
 from fell.core.sample_check import sample_problems, ticket_file_digits
 from fell.core.shapes import FILE_OF_KIND, KIND_READS, SAMPLE_KINDS, plain_file_name, shape_problems
 from fell.core.source import HOME_READS, SOURCE_HOME, sample_folder, source_of, ticket_argv
 from fell.core.stopping import (
-    ANSWER, TICKET_READ, command_action, ended_line, killed_line, may_start, stops_after, waiting_line,
+    ANSWER, TICKET_READ, command_action, end_report, may_start, stops_after, waiting_line,
 )
 
 MAX_FILE_BYTES = 100000
@@ -255,7 +255,8 @@ class Stops:
             self._running.remove(entry)
         entry.done.set()
 
-    def _kill(self, entry):
+    def kill(self, entry):
+        """Kill the group of the entry's command, when it has one that is not yet collected."""
         with self._lock:
             process = entry.process
             # A collected process's id may belong to another process by now.
@@ -274,29 +275,18 @@ class Stops:
             entries = list(self._running)
         for entry in entries:
             if command_action(entry.kind, self.count) == "kill":
-                self._kill(entry)
+                self.kill(entry)
         waiting = [entry for entry in entries if entry.kind == ANSWER]
         if waiting and command_action(ANSWER, self.count) == "wait":
             _say_if_possible(err, waiting_line(max(entry.limit_seconds for entry in waiting)))
         while waiting:
             if command_action(ANSWER, self.count) == "kill":
                 for entry in waiting:
-                    self._kill(entry)
+                    self.kill(entry)
             waiting[0].done.wait(STOP_LOOK_SECONDS)
             for entry in [entry for entry in waiting if entry.done.is_set()]:
                 waiting.remove(entry)
-                _say_if_possible(err, _end_of(entry))
-
-
-def _end_of(entry):
-    """The report line for an answer runner that has returned."""
-    if entry.killed:
-        return killed_line(entry.number)
-    if entry.result is not None:
-        kind, message, link = answer_result(*entry.result)
-    else:
-        kind, message, link = "not_posted" if entry.process is None else "unknown", "", None
-    return ended_line(entry.number, kind, message, link)
+                _say_if_possible(err, end_report(entry.number, entry.killed, entry.result, entry.process is not None))
 
 
 def run_ticket_in(checkout, limit_seconds, stops=None):
@@ -325,13 +315,13 @@ def run_ticket_in(checkout, limit_seconds, stops=None):
                 except subprocess.TimeoutExpired:
                     _kill_process_group(process)
                     return 1, None
-                except BaseException:
-                    # Under `page` a stop interrupts this thread here.
-                    _kill_process_group(process)
-                    raise
             return process.returncode, _parsed_or_not_json(out.decode("utf-8"))
         except (OSError, ValueError):
             return 1, None
+        except BaseException:
+            # Under `page` a stop interrupts this thread, anywhere after the command was recorded.
+            stops.kill(entry)
+            raise
         finally:
             stops.leave(entry)
 

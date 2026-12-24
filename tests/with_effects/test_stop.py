@@ -417,6 +417,26 @@ class SecondStop(StopTest):
         self.check_ended(pid, path)
 
 
+class InterruptAfterTheRecord(StopTest):
+    def test_the_read_is_killed(self):
+        started = []
+
+        class Interrupted(sample.Stops):
+            def start(self, entry, launch):
+                started.append(super().start(entry, launch))
+                raise KeyboardInterrupt
+
+        with patch.dict(os.environ, self.env, clear=True), self.assertRaises(KeyboardInterrupt):
+            sample.run_ticket_in(self.checkout, 5, Interrupted())(5012)
+        try:
+            self.assertEqual(started[0].wait(timeout=2), -signal.SIGKILL)
+        finally:
+            started[0].kill()
+            started[0].wait(timeout=5)
+            for stream in (started[0].stdout, started[0].stderr):
+                stream.close()
+
+
 class Pins(StopTest):
     def test_pins_an_ignored_signal_leaves_serve_serving(self):
         for number in SIGNALS:

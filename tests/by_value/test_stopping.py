@@ -47,6 +47,21 @@ class Stopping(unittest.TestCase):
             with self.subTest(result=result):
                 self.assertEqual(stopping.ended_line(5012, *answer_result(*result)), start + expected)
 
+    def test_end_report(self):
+        link = "https://github.com/sample-org/sample-home/issues/5012#issuecomment-1"
+        posted = ("exited", 0, link + "\n", "")
+        start = "fell: the answer on ticket 5012 ended: "
+        cases = (
+            ((True, posted, True), stopping.killed_line(5012)),
+            ((True, None, False), stopping.killed_line(5012)),
+            ((False, posted, True), f"{start}posted {link}"),
+            ((False, None, True), f"{start}unknown; check ticket 5012 on GitHub"),
+            ((False, None, False), f"{start}not posted"),
+        )
+        for facts, expected in cases:
+            with self.subTest(facts=facts):
+                self.assertEqual(stopping.end_report(5012, *facts), expected)
+
     def test_waiting_and_killed_lines(self):
         self.assertEqual(
             stopping.waiting_line(300),

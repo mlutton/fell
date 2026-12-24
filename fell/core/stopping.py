@@ -1,5 +1,7 @@
 """Decisions for stopping Fell while commands it started may still be running."""
 
+from fell.core.answer import answer_result
+
 TICKET_READ = "ticket"
 ANSWER = "answer"
 SECOND_STOP_SIGNALS = ("SIGINT", "SIGTERM")
@@ -46,3 +48,14 @@ def ended_line(number, kind, error_line, link):
 def killed_line(number):
     """The one line for an answer that a second stop ended."""
     return f"fell: ended the answer command on ticket {number}; it may have posted: check the ticket on GitHub"
+
+
+def end_report(number, killed, result, started):
+    """The line for an answer runner that has returned. `killed` says a second stop ended its command;
+    `result` is what the runner returned, or None when it raised, where `started` says whether the command
+    had started and so may have posted."""
+    if killed:
+        return killed_line(number)
+    if result is None:
+        return ended_line(number, "unknown" if started else "not_posted", "", None)
+    return ended_line(number, *answer_result(*result))

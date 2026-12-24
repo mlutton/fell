@@ -9,6 +9,7 @@ from unittest.mock import patch
 from urllib.parse import urlencode
 
 import sample_fixtures as fx
+from jinja2 import BytecodeCache, Environment
 from werkzeug.datastructures import MultiDict
 
 from fell.core.access import safe_url
@@ -24,8 +25,27 @@ FORM = '<form method="post" action="/ticket/5012/answer"'
 TOKEN = re.compile(r'<input type="hidden" name="token" value="([^"]+)">')
 
 
-def ticket_app(**kwargs):
-    return app.create_app(8420, app.Kept(), lambda: NOW, **kwargs)
+class CompiledTemplates(BytecodeCache):
+    """Compiled templates kept in memory, so each new app need not compile them again."""
+
+    def __init__(self):
+        self.code = {}
+
+    def load_bytecode(self, bucket):
+        if bucket.key in self.code:
+            bucket.bytecode_from_string(self.code[bucket.key])
+
+    def dump_bytecode(self, bucket):
+        self.code[bucket.key] = bucket.bytecode_to_string()
+
+
+COMPILED = CompiledTemplates()
+
+
+def ticket_app(clock=lambda: NOW, **kwargs):
+    flask_app = app.create_app(8420, app.Kept(), clock, **kwargs)
+    flask_app.jinja_env.bytecode_cache = COMPILED
+    return flask_app
 
 
 def body(response):
@@ -253,9 +273,7 @@ class AnswerPage(unittest.TestCase):
                 value["ticket"]["title"] = "Updated sample ticket"
             return 0, value
 
-        client = app.create_app(
-            8420, app.Kept(), lambda: now, source="home", run_answer=self.run_answer, read_ticket=read,
-        ).test_client()
+        client = ticket_app(lambda: now, source="home", run_answer=self.run_answer, read_ticket=read).test_client()
         token = self.form(client=client)
         reads.clear()
         response = self.post(token, client=client)
@@ -365,9 +383,7 @@ class AnswerPage(unittest.TestCase):
                 raise RuntimeError("Clock unavailable")
             return NOW
 
-        client = app.create_app(
-            8420, app.Kept(), clock, source="home", run_answer=self.run_answer, read_ticket=self.read_ticket,
-        ).test_client()
+        client = ticket_app(clock, source="home", run_answer=self.run_answer, read_ticket=self.read_ticket).test_client()
         token = self.form(client=client)
         with patch.object(app, "whole_seconds", return_value=NOW):
             response = self.post(token, client=client)
@@ -492,3 +508,15 @@ class AnswerRoute(unittest.TestCase):
         client.get(PAGE, headers=HOST)
         response = client.post(POST, headers=HOST, data={"token": token, "text": TEXT})
         self.assertEqual(response.status_code, 403)
+
+
+class SharedTemplates(unittest.TestCase):
+    def test_a_second_app_compiles_no_template(self):
+        def get():
+            client = ticket_app(source="home", read_ticket=sample.sample_ticket_reader(ROOT / "sample")).test_client()
+            self.assertEqual(client.get(PAGE, headers=HOST).status_code, 200)
+
+        get()
+        with patch.object(Environment, "compile", autospec=True, side_effect=Environment.compile) as compiled:
+            get()
+        self.assertEqual(compiled.call_count, 0)

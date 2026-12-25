@@ -82,6 +82,7 @@ class CheckCommand(CheckCopy):
         for line in installs:
             self.assertTrue(line.startswith("pip install "), line)
             self.assertIn("--require-hashes", line)
+            self.assertIn("--compile-bytecode", line)
             self.assertIn(f"-r {requirements}", line)
         self.assertEqual(sum(f"environment-{MINE}" in line for line in installs), 1)
         self.assertEqual(sum("environment-3.98" in line for line in installs), 1)

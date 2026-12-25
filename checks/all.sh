@@ -27,7 +27,9 @@
 # Fell has one dependency, Flask, pinned with hashes in checks/requirements.txt. Without
 # FELL_CHECK_ONE_PYTHON the check needs uv: it makes one virtual environment for $PYTHON (the
 # first pass) and one for each other listed version, in a temporary folder that is removed on exit,
-# and installs the file into each with `uv pip install --require-hashes`, before the first stage. An
+# and installs the file into each with `uv pip install --require-hashes --compile-bytecode`, before
+# the first stage. `uv` writes no bytecode unless told to, and the stages and the tests run Python
+# under -B, so without the flag every start of Fell would compile Flask from source. An
 # install's own output goes to a file in that folder, never to this output. A first run on a
 # machine needs the network once; a later run on a machine with uv's cache does not.
 # FELL_CHECK_ONE_PYTHON=1 (the hosted job, one per version, which installs the same file with
@@ -134,7 +136,7 @@ make_environment() {
     folder="$workdir/environment-$2"
     {
         timeout "$BUDGET_SECONDS" uv venv --quiet --no-python-downloads --python "$1" "$folder" &&
-            timeout "$BUDGET_SECONDS" uv pip install --quiet --python "$folder/bin/python" --require-hashes -r "$root/checks/requirements.txt"
+            timeout "$BUDGET_SECONDS" uv pip install --quiet --compile-bytecode --python "$folder/bin/python" --require-hashes -r "$root/checks/requirements.txt"
     } >"$workdir/install-$2.log" 2>&1 || return 1
     echo "$folder/bin/python"
 }

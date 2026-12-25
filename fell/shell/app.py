@@ -26,7 +26,8 @@ answer log are read on request.
 
 SIGINT, SIGTERM and SIGHUP stop `serve` and `page`, unless the signal was ignored when Fell started.
 A running ticket read is killed at once, with its process group, and no ticket read or answer command
-starts after a stop begins (the poller's read-only commands are not covered). A running answer is waited for, under its own limit, while no new connection is accepted;
+starts after a stop begins (the poller's read-only commands are not covered). A running answer is
+waited for, under its own limit, while no new connection is accepted;
 standard error says that Fell is waiting and how each answer ended. A SIGINT or SIGTERM after the first
 stop kills the answer's group; a SIGHUP after it changes nothing. SIGKILL and SIGQUIT are not handled.
 

@@ -454,6 +454,8 @@ class InterruptAfterTheRecord(StopTest):
             sample.run_ticket_in(self.checkout, 5, Interrupted())(5012)
         try:
             self.assertEqual(started[0].wait(timeout=2), -signal.SIGKILL)
+        except subprocess.TimeoutExpired:
+            self.fail("the read's command was not killed")
         finally:
             started[0].kill()
             started[0].wait(timeout=5)

@@ -29,7 +29,7 @@
 # first pass) and one for each other listed version, in a temporary folder that is removed on exit,
 # and installs the file into each with `uv pip install --require-hashes --compile-bytecode`, before
 # the first stage. `uv` writes no bytecode unless told to, and the stages and the tests run Python
-# under -B, so without the flag every start of Fell would compile Flask from source. An
+# under -B, so without the flag every start of Fell in the tests would compile Flask from source. An
 # install's own output goes to a file in that folder, never to this output. A first run on a
 # machine needs the network once; a later run on a machine with uv's cache does not.
 # FELL_CHECK_ONE_PYTHON=1 (the hosted job, one per version, which installs the same file with

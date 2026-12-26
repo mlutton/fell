@@ -40,9 +40,8 @@ Grouping by lane, and a ticket's title on a running session, come from joining t
 
 ## Fields the screens need and the sample does not hold
 
-A dashed box or a word in brackets stands where each belongs.
+A dashed box or a word in brackets stands where each belongs. The Ticket mock-ups also still show dashed boxes for the current scope and the newest comment from a session, which `sample/ticket-*.json` now holds as `scope` and `newest`.
 
-- Ticket: the current scope; the newest comment from a session, with its author's role and its time.
 - Ticket, after posting: the link to the new comment.
 - Now: the command that releases a ticket, and the one that opens a session.
 - Sessions: the size of each pool, how many places are free, and where each session runs.

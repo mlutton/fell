@@ -7,6 +7,7 @@ Early. Nothing is stable.
 - `fell/core`: decisions, as pure modules. The shared check `tests/by_value/test_the_core_has_no_effects.py` reads their source and fails on an effect. Its data is `tests/by_value/core_check_data.json`. Time is passed in as a value.
 - `fell/shell`: everything that reads a file, a clock or the network.
 - `design`: mock-ups of the screens, as plain pages on one stylesheet, with sample data only. Start at `design/README.md`.
+- `sample`: the made-up data that `FELL_SOURCE=sample` reads, described in `sample/README.md`. Check it with `python3 -m fell.shell.sample check`, run from the repository root.
 
 ## Checking a change
 

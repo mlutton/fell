@@ -24,13 +24,13 @@ The tests alone: `python3 checks/run_tests.py`, in a virtual environment made as
 
 ## Running the pages
 
-Now, Work, Ticket and the Answer log are available on this machine. In a virtual environment that holds the requirements (see above), start Fell with:
+Now, Work, Ticket and the Answer log are available on this machine, and on listed devices under [remote access](#remote-access). In a virtual environment that holds the requirements (see above), start Fell with:
 
 ```
 FELL_SOURCE=sample python3 -m fell.shell.app serve
 ```
 
-then open `http://localhost:8420/now`. `FELL_SOURCE` is `sample` (the folder `sample/`, with its own clock) or `home` (which also needs `FELL_HOME_CHECKOUT`, the folder of a Home checkout, whose `scripts/work-status` and `scripts/plan-view` are run every 3 minutes). `FELL_PORT` is 8420 unless set, from 1024 to 65535. The server listens on `127.0.0.1` only and answers 403 to a request whose `Host` header is not that address on that port. `python3 -m fell.shell.app page now` (or `page work`) prints one page and exits.
+then open `http://localhost:8420/now`. `FELL_SOURCE` is `sample` (the folder `sample/`, with its own clock) or `home` (which also needs `FELL_HOME_CHECKOUT`, the folder of a Home checkout, whose `scripts/work-status` and `scripts/plan-view` are run every 3 minutes). `FELL_PORT` is 8420 unless set, from 1024 to 65535. The server listens on `127.0.0.1` only. It answers a request that carries no forwarding header (`X-Forwarded-For`, `X-Forwarded-Host`, `X-Forwarded-Proto` or `Tailscale-Funnel-Request`) when its `Host` header is that address on that port, and a forwarded request only under [remote access](#remote-access). Any other request gets 403, and no page may be framed. `python3 -m fell.shell.app page now` (or `page work`) prints one page and exits.
 
 Open a ticket from Now or Work, or go to `/ticket/<number>` for its question, state, newest comment and scope. `python3 -m fell.shell.app page ticket <number>` prints the same page. The sample reads the ticket file on request. With `FELL_SOURCE=home`, Fell runs `scripts/ticket-view <number>` in `FELL_HOME_CHECKOUT` for a Ticket `GET` or `HEAD`, the page printed at the command line, and the Ticket page shown after an answer POST. A request with `Sec-Fetch-Site` must send exactly one value of `same-origin` or `none` to read the ticket. If Fell refuses the read, follow the link on the Ticket page to read it.
 
@@ -41,6 +41,31 @@ Stop Fell with Ctrl-C (SIGINT), SIGTERM, or by closing the terminal (SIGHUP); a 
 Now links to `/answers` and shows how many lines are new since you last opened the Answer log. The count compares the current number of lines with the last total saved in that browser. The page lists the lines newest first in reverse file order. Each valid line shows its time, links to the ticket and comment, and says how the answer was posted. A malformed line shows its text. `python3 -m fell.shell.app page answers` prints the page with all lines counted as new.
 
 In Home mode Fell reads `answers.log` from `FELL_STATE_DIR` when set. The fallbacks are `fell` under `XDG_STATE_HOME` and then `.local/state/fell` under `HOME`. Empty or relative settings are treated as unset. In sample mode the log comes from `FELL_SAMPLE_DIR`, which defaults to `sample`.
+
+## Remote access
+
+Fell can also be opened from other devices over Tailscale, through `tailscale serve` on the machine that runs it. It has no login and posts answers under your name, so it takes requests only from the devices you list.
+
+Two settings turn it on. Set both or neither; with one alone, or a bad value, Fell does not start.
+
+- `FELL_REMOTE_HOST`: the one DNS name the devices use, with no scheme, port or final dot.
+- `FELL_REMOTE_DEVICES`: the device addresses, comma-separated with no spaces, in lower case. List both the IPv4 and the IPv6 address of each device (`tailscale ip <device>`).
+
+A forwarded request is answered only when its `Host` is that name, `X-Forwarded-Proto` is `https`, `X-Forwarded-For` is exactly one listed address and it carries no `Tailscale-Funnel-Request` header.
+
+```
+FELL_SOURCE=sample FELL_PORT=8430 FELL_REMOTE_HOST=fell.example \
+  FELL_REMOTE_DEVICES=192.0.2.7,2001:db8::7 python3 -m fell.shell.app serve
+tailscale serve --bg 8430
+```
+
+The values above are examples; `tailscale serve --bg <port>` serves HTTPS on port 443.
+
+- Stop any older Fell on the port, and open the new one on this machine before you run `serve`.
+- `serve --bg` stays on and forwards to whatever holds the port. Give the served Fell its own `FELL_PORT`, not the default 8420 that any other checkout of Fell uses. It must equal the port given to `serve`, which nothing checks.
+- Turn remote access off with `tailscale serve reset`.
+- Never use `tailscale funnel`, which is public, or a serve mode other than the HTTPS web proxy (not `--tcp`, `--tls-terminated-tcp` or `--tun`). Those pass bytes through with no headers, so Fell cannot tell a remote device from a local one.
+- A program on this machine can forge the headers, and a listed device that runs agents lets them post.
 
 ## Commit hooks
 

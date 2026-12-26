@@ -50,6 +50,7 @@ def _valid_facts(facts):
         and _integer(facts.get("number"))
         and _integer(facts.get("port"))
         and isinstance(facts.get("host"), str)
+        and facts.get("scheme") in ("http", "https")
         and _header_values(facts.get("origin"))
         and _header_values(facts.get("fetch_site"))
         and _string_or_missing(facts.get("cookie"))
@@ -86,7 +87,7 @@ def _decision(facts, issued):
     origin = facts["origin"]
     if len(origin) > 1:
         return _refusal(403, ORIGIN_MESSAGE)
-    if origin and origin[0] != f"http://{facts['host']}":
+    if origin and origin[0] != f"{facts['scheme']}://{facts['host']}":
         return _refusal(403, ORIGIN_MESSAGE)
     fetch_site = facts["fetch_site"]
     if len(fetch_site) > 1:

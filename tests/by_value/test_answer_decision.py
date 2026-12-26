@@ -8,7 +8,7 @@ from fell.core.answer import (
 )
 
 FACTS = dict(source="home", number=5012, origin=(), fetch_site=(), host="127.0.0.1:8420",
-             port=8420, cookie="browser", token="issued", text="a\r\nb")
+             port=8420, cookie="browser", token="issued", text="a\r\nb", scheme="http")
 ISSUED = {"issued": ("browser", 5012), "other": ("browser", 5011)}
 ARGUMENTS = ["answer", "5012", "<answer file>", "--via", "fell"]
 
@@ -57,6 +57,25 @@ class AnswerDecision(unittest.TestCase):
         ):
             with self.subTest(origin=origin, host=host):
                 self.assert_refused(403, origin=(origin,), host=host)
+
+    def test_an_https_origin_matches_an_https_scheme(self):
+        facts = FACTS | {"scheme": "https", "host": "fell.example", "origin": ("https://fell.example",)}
+        decision, remaining = decide_and_spend(facts, ISSUED)
+        self.assertEqual((decision["kind"], remaining), ("run", {"other": ("browser", 5011)}))
+
+    def test_the_origin_scheme_is_the_requests_own(self):
+        for scheme, origin in (("https", "http://fell.example"), ("http", "https://fell.example")):
+            with self.subTest(scheme=scheme, origin=origin):
+                self.assert_refused(403, scheme=scheme, host="fell.example", origin=(origin,))
+
+    def test_a_scheme_that_is_absent_or_not_http_or_https_is_unreadable(self):
+        for scheme in (None, "", "HTTPS", "ftp"):
+            with self.subTest(scheme=scheme):
+                self.assert_refused(400, scheme=scheme)
+        facts = FACTS.copy()
+        del facts["scheme"]
+        decision, remaining = decide_and_spend(facts, ISSUED)
+        self.assertEqual((decision["kind"], decision.get("status"), remaining), ("refused", 400, ISSUED))
 
     def test_row_6_multiple_fetch_sites(self):
         self.assert_refused(403, fetch_site=("same-origin", "cross-site"))

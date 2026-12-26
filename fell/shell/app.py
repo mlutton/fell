@@ -1,4 +1,5 @@
-"""Fell's Now, Work, Ticket and Answer log screens, served to the machine they run on.
+"""Fell's Now, Work, Ticket and Answer log screens, served to the machine they run on and, when remote access
+is set, to listed devices.
 
     python3 -m fell.shell.app serve        serve the pages on 127.0.0.1 until stopped
     python3 -m fell.shell.app page now     print the Now page once to standard output
@@ -8,7 +9,9 @@
 
 Settings (the environment): `FELL_SOURCE` is `sample` or `home` (`fell.core.source`);
 `FELL_HOME_CHECKOUT` is the folder of a Home checkout, required for `home` and ignored for `sample`;
-`FELL_PORT` is a whole number from 1024 to 65535, 8420 when unset.
+`FELL_PORT` is a whole number from 1024 to 65535, 8420 when unset; `FELL_REMOTE_HOST` (one DNS name) and
+`FELL_REMOTE_DEVICES` (device addresses, comma-separated), set both or neither, let those devices read and
+answer through an HTTPS proxy on this machine, such as `tailscale serve`.
 
 The shell here only gathers facts and acts: the decisions are `fell.core.screens` (what each screen
 shows), `fell.core.picture` (what is kept and how fresh it is) and `fell.core.access` (who may
@@ -31,12 +34,14 @@ waited for, under its own limit, while no new connection is accepted;
 standard error says that Fell is waiting and how each answer ended. A SIGINT or SIGTERM after the first
 stop kills the answer's group; a SIGHUP after it changes nothing. SIGKILL and SIGQUIT are not handled.
 
-The server binds 127.0.0.1 only and answers 403, with no body, to any request whose `Host` header
-is not the machine's own address on the app's port. Exit codes:
+The server binds 127.0.0.1 only. A request that carries no forwarding header is answered only when its
+`Host` header is the machine's own address on the app's port. A forwarded one is answered only when
+`fell.core.access.admitted` says so. Every other request gets 403 with no body, and every response forbids
+framing. Exit codes:
 
 - 0: ok, and `serve` stopped by a signal
-- 1: FELL_SOURCE is unset or not allowed; `home` without FELL_HOME_CHECKOUT; FELL_PORT is bad; the
-  port cannot be listened on (one line on standard error)
+- 1: FELL_SOURCE is unset or not allowed; `home` without FELL_HOME_CHECKOUT; FELL_PORT is bad; the remote
+  settings are bad or only one is set; the port cannot be listened on (one line on standard error)
 - 2: the sample cannot be read (one line on standard error)
 - 3: usage
 - 4: `page` was stopped by a signal
@@ -54,7 +59,7 @@ from pathlib import Path
 from flask import Flask, Response, abort, g, redirect, render_template, request
 from werkzeug.serving import WSGIRequestHandler, make_server
 
-from fell.core.access import host_allowed, safe_url
+from fell.core.access import admitted, remote_of, safe_url
 from fell.core.answer import (
     answer_failure, answer_may_have_posted, answer_result, decide_and_spend, needs_new_browser, remember_token,
     repeated_fields,
@@ -83,6 +88,8 @@ BROWSER_COOKIE = "fell_browser"
 ANSWERS_SEEN_COOKIE = "fell_answers_seen"
 ANSWERS_SEEN_SECONDS = 31536000
 RAW_HOST_HEADER = "fell.raw_host"
+FORWARDING_HEADERS = ("X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "Tailscale-Funnel-Request")
+FRAMING_POLICY = "frame-ancestors 'none'"
 EXIT_OK, EXIT_SETTING, EXIT_UNREADABLE, EXIT_USAGE, EXIT_STOPPED = 0, 1, 2, 3, 4
 STOP_SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 USAGE = "usage: python3 -m fell.shell.app (serve | page now | page work | page ticket <number> | page answers)"
@@ -198,8 +205,9 @@ def _host_as_sent():
 
 
 def create_app(port, kept, clock, design=DESIGN, *, read_ticket=_unread_ticket,
-               source=SOURCE_SAMPLE, run_answer=None, read_log=_missing_log):
-    """The Flask app for `port` with a clock in whole seconds and readers for tickets and the log."""
+               source=SOURCE_SAMPLE, run_answer=None, read_log=_missing_log, remote=None):
+    """The Flask app for `port` with a clock in whole seconds and readers for tickets and the log.
+    `remote` is `None` or `(host, devices)` from `remote_of`."""
     app = Flask(__name__, static_folder=None)
     app.jinja_env.filters["safe_link"] = safe_url
     app.jinja_env.filters["ticket_number"] = ticket_number
@@ -210,17 +218,22 @@ def create_app(port, kept, clock, design=DESIGN, *, read_ticket=_unread_ticket,
     token_lock = threading.Lock()
     issued = {}
 
+    def scheme_for(host):
+        return admitted(host, port, remote, *(request.headers.get(name) for name in FORWARDING_HEADERS))
+
     @app.before_request
-    def only_this_machine():
+    def only_admitted():
         # `request.host` falls back to the bind address when the header is missing.
-        if not host_allowed(request.headers.get("Host"), port):
+        g.scheme = scheme_for(request.headers.get("Host"))
+        if g.scheme is None:
             return Response("", status=403)
-        if request.endpoint in ("ticket_page", "ticket_answer") and not host_allowed(_host_as_sent(), port):
+        if request.endpoint in ("ticket_page", "ticket_answer") and scheme_for(_host_as_sent()) is None:
             return Response("", status=403)
         return None
 
     @app.after_request
     def answer_headers(response):
+        response.headers["Content-Security-Policy"] = FRAMING_POLICY
         if g.get("ticket_response"):
             response.headers["Cache-Control"] = "no-store"
         if g.get("new_browser"):
@@ -314,7 +327,7 @@ def create_app(port, kept, clock, design=DESIGN, *, read_ticket=_unread_ticket,
             decision = repeated_fields(tuple(request.form.getlist("text")), tuple(request.form.getlist("token")))
             if decision is None:
                 facts = {
-                    "source": source, "number": requested, "port": port,
+                    "source": source, "number": requested, "port": port, "scheme": g.scheme,
                     "origin": _header_values("Origin"), "fetch_site": _header_values("Sec-Fetch-Site"),
                     "host": _host_as_sent(), "cookie": request.cookies.get(BROWSER_COOKIE),
                     "token": request.form.get("token"), "text": text,
@@ -408,6 +421,10 @@ def main(argv, env, out, err, run=run_server):
     if problem is not None:
         _say(err, f"fell: {problem}")
         return EXIT_SETTING
+    remote, problem = remote_of(env)
+    if problem is not None:
+        _say(err, f"fell: {problem}")
+        return EXIT_SETTING
     checkout = env.get("FELL_HOME_CHECKOUT")
     if source == SOURCE_HOME and not checkout:
         _say(err, "fell: FELL_SOURCE is 'home' but FELL_HOME_CHECKOUT is not set; set it to the folder of a Home checkout")
@@ -433,7 +450,7 @@ def main(argv, env, out, err, run=run_server):
                     if handler not in (signal.SIG_IGN, None):
                         previous[number] = handler
                         signal.signal(number, on_signal)
-            code = _run_command_line(argv, env, out, err, run, source, port, checkout, ticket_page, stops)
+            code = _run_command_line(argv, env, out, err, run, source, port, remote, checkout, ticket_page, stops)
         finally:
             armed = False
     except KeyboardInterrupt:
@@ -452,7 +469,7 @@ def main(argv, env, out, err, run=run_server):
     return code
 
 
-def _run_command_line(argv, env, out, err, run, source, port, checkout, ticket_page, stops):
+def _run_command_line(argv, env, out, err, run, source, port, remote, checkout, ticket_page, stops):
     """The work of one checked command line, run while `main` holds the stop handlers."""
     kept = Kept()
     poll = None
@@ -480,7 +497,7 @@ def _run_command_line(argv, env, out, err, run, source, port, checkout, ticket_p
 
     folder = log_folder(env, source)
     app = create_app(port, kept, clock, read_ticket=read_ticket, source=source, run_answer=run_answer,
-                     read_log=lambda: read_answer_log(folder))
+                     read_log=lambda: read_answer_log(folder), remote=remote)
     if argv[0] == "page":
         if poll is not None:
             poll()

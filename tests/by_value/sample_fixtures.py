@@ -56,6 +56,7 @@ def both():
             need("release", 5002, "2031-03-05T08:00:00Z"),
             need("session waiting on a tool call", 5003, None),
             need("not read in full", None, None),
+            {**need("shaped, waiting", 5005, "2031-03-04T08:00:00Z"), "for_owner": False},
         ],
         "not_listed": "",
         "running": {"claude": 1, "codex": 1, "unknown": 1},

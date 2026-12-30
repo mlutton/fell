@@ -29,7 +29,7 @@ The manifest gives a fixed `now`, so a test or a screen can tell a fresh read fr
 python3 -m fell.shell.sample check sample
 ```
 
-The command checks the JSON files' shapes, that the files agree with each other, that the manifest matches the polled reads, and that the sample shows a blocker of each kind, goals at different stages, three lanes, a pull request on another repository, a pull request that was not read, a limit line, and a fresh, a stale and a failed read. The ticket cases cover an open question, scope with a pull request, and a ticket with nothing written yet. The Answer log page reads `answers.log` on request.
+The command checks the JSON files' shapes, that the files agree with each other, that the manifest matches the polled reads, and that the sample shows a blocker of each kind, goals at different stages, three lanes, a pull request on another repository, a pull request that was not read, a limit line, a row that does not wait on the owner (`for_owner` false), and a fresh, a stale and a failed read. The ticket cases cover an open question, scope with a pull request, and a ticket with nothing written yet. The Answer log page reads `answers.log` on request.
 
 ## Choosing the sample
 

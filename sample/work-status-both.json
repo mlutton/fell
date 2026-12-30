@@ -44,6 +44,15 @@
       "labels": [],
       "lines": ["the list stopped at its limit; more items exist"],
       "since": null
+    },
+    {
+      "section": "shaped, waiting",
+      "number": 5013,
+      "title": "Show the sowing month on each seed",
+      "labels": [],
+      "lines": ["blocked by #5012"],
+      "since": "2031-03-02T10:00:00Z",
+      "for_owner": false
     }
   ],
   "not_listed": "a few items were not listed",

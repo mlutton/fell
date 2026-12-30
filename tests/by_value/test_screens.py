@@ -14,6 +14,7 @@ from pathlib import Path
 from fell.core.picture import current_picture
 from fell.core.screens import age_text, checkout_line, now_view, time_text, work_view
 from fell.core.shapes import parse_time
+from fell.core.ticket import ticket_joins
 
 SAMPLE = Path(__file__).resolve().parents[2] / "sample"
 
@@ -28,7 +29,7 @@ PLAN_FAILED_AT = "2031-03-05T11:57:00Z"
 
 VIEW_KEYS = [
     "all_clear", "attempt_at", "count", "items", "mode", "not_listed", "not_read", "notes",
-    "problem", "read_age", "read_at", "read_state", "tense",
+    "others", "problem", "read_age", "read_at", "read_state", "tense",
 ]
 ITEM_KEYS = [
     "kind", "labels", "lines", "number", "number_label", "prs", "since", "ticket_number",
@@ -606,6 +607,95 @@ class MoreCasesOfTheOrderAndTheWords(unittest.TestCase):
         self.both["launches"] = [launch(6, start="2031-03-05T12:30:00Z")]
         view = work_view(hand_row(self.both), current_picture([], NOW, (PLAN,))[PLAN], NOW)
         self.assertEqual(view["loose"][0]["session"]["age_text"], "under 1 min")
+
+
+def listed(section, number, since, for_owner=None):
+    """A need row; without `for_owner` the key is left out."""
+    row = need(section, number, since)
+    if for_owner is not None:
+        row["for_owner"] = for_owner
+    return row
+
+
+class RowsNotForTheOwner(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.both = json.loads((SAMPLE / "work-status-both.json").read_text())
+        cls.plan = json.loads((SAMPLE / "plan-view.json").read_text())
+
+    def setUp(self):
+        self.both = copy.deepcopy(self.both)
+        self.plan = copy.deepcopy(self.plan)
+        self.both["not_read"] = []
+        self.both["launches"] = []
+
+    def row(self, needs, at=BOTH_AT):
+        self.both["needs"] = needs
+        return current_picture([(FEED, at, 0, self.both)], NOW, (FEED,))[FEED]
+
+    def test_a_false_row_is_in_others_and_every_other_row_is_counted(self):
+        view = now_view(self.row([
+            listed("release", 1, "2031-03-05T08:00:00Z", False),
+            listed("release", 2, "2031-03-05T09:00:00Z", True),
+            listed("release", 3, "2031-03-05T10:00:00Z"),
+            listed("a section nothing knows", 4, None),
+        ]), NOW)
+        self.assertEqual(view.get("count"), 3)
+        self.assertEqual([item["number"] for item in view["items"]], [2, 3, 4])
+        self.assertEqual([item["number"] for item in view.get("others", [])], [1])
+        self.assertEqual(sorted(view["others"][0]), ITEM_KEYS)
+
+    def test_others_are_ordered_as_the_counted_rows_are(self):
+        view = now_view(self.row([
+            listed("release", 5, None, False),
+            listed("release", 9, "2031-03-05T10:00:00Z", False),
+            listed("release", 7, "2031-03-05T08:00:00Z", False),
+            listed("release", 3, None, False),
+        ]), NOW)
+        self.assertEqual([item["number"] for item in view.get("others", [])], [7, 9, 3, 5])
+
+    def test_every_row_false_is_empty_and_keeps_the_rows(self):
+        needs = [listed("release", 1, "2031-03-05T08:00:00Z", False)]
+        view = now_view(self.row(needs), NOW)
+        self.assertEqual(
+            (view["mode"], view.get("count"), view["items"], view["all_clear"], view["tense"]),
+            ("empty", 0, [], True, "present"),
+        )
+        self.assertEqual([item["number"] for item in view.get("others", [])], [1])
+        self.both["not_read"] = ["sample-org/sample-extras"]
+        view = now_view(self.row(needs), NOW)
+        self.assertEqual((view["mode"], view["all_clear"]), ("empty", False))
+        self.both["not_read"] = []
+        view = now_view(self.row(needs, at="2031-03-05T11:00:00Z"), NOW)
+        self.assertEqual((view["mode"], view["tense"], view["all_clear"]), ("empty", "past", False))
+        self.assertEqual([item["number"] for item in view.get("others", [])], [1])
+
+    def test_no_read_has_no_others(self):
+        view = now_view(current_picture([], NOW, (FEED,))[FEED], NOW)
+        self.assertEqual(view.get("others"), [])
+
+    def test_a_false_row_waits_in_neither_the_work_view_nor_the_ticket_joins(self):
+        self.plan["period"]["goals"] = [plan_goal("Only", [plan_ticket(5)])]
+        row = self.row([listed("release", 5, "2031-03-05T08:00:00Z", False), listed("launch", 6, None, False)])
+        self.both["launches"] = [launch(6)]
+        view = work_view(row, hand_row(self.plan, feed=PLAN), NOW)
+        self.assertEqual(view["mode"], "shown")
+        self.assertEqual([r["waits"] for r in view["lanes"][0]["rows"]], [[]])
+        self.assertEqual([r["waits"] for r in view["loose"]], [[]])
+        _, waits = ticket_joins(5, {"good": None}, row, now_view(row, NOW))
+        self.assertIsNone(waits)
+        row = self.row([listed("release", 5, "2031-03-05T08:00:00Z")])
+        _, waits = ticket_joins(5, {"good": None}, row, now_view(row, NOW))
+        self.assertEqual(waits, [{"kind": "release", "wait_text": "4 h"}])
+
+    def test_the_wait_bars_of_the_counted_rows_are_scaled_to_the_counted_rows_only(self):
+        items = now_view(self.row([
+            listed("release", 1, "2031-03-01T08:00:00Z", False),
+            listed("release", 2, "2031-03-05T08:00:00Z"),
+            listed("release", 3, "2031-03-05T10:00:00Z"),
+        ]), NOW)["items"]
+        self.assertEqual(items[0]["number"], 2)
+        self.assertEqual(items[0]["wait_percent"], 100)
 
 
 if __name__ == "__main__":

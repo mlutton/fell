@@ -9,8 +9,9 @@ The kinds are `work-status-both`, `work-status-spend`, `plan-view` (the three po
 
 The rules, one answer per input class:
 
-- a key the shape lists and the value lacks is a problem; so is a key the value has and the shape
-  does not list;
+- a key the shape lists and the value lacks is a problem, except a key the shape marks `may`
+  (only a need's `for_owner`), which may be absent and is checked when present; so is a key the
+  value has and the shape does not list;
 - a `bool` is not an `int`, a `float` is not an `int`, a list is not an object, `null` is allowed
   only where the shape says `opt`;
 - a TIME is exactly `YYYY-MM-DDTHH:MM:SSZ`, a real calendar date and a real time of day, UTC; a
@@ -122,6 +123,11 @@ def _opt(spec):
     return ("opt", spec)
 
 
+def _may(spec):
+    """A key an object may lack. Present, its value is checked against `spec`, `null` included."""
+    return ("may", spec)
+
+
 def _list_of(spec):
     return ("list", spec)
 
@@ -146,7 +152,7 @@ FEATURE = _obj({
 
 NEED = _obj({
     "section": STR, "number": _opt(INT), "title": STR, "labels": _list_of(STR), "lines": _list_of(STR),
-    "since": _opt(TIME),
+    "since": _opt(TIME), "for_owner": _may(BOOL),
 })
 PULL = _obj({
     "number": INT, "state": _opt(STR), "draft": _opt(BOOL), "opened": _opt(TIME), "ended": _opt(TIME),
@@ -288,7 +294,9 @@ def _check(spec, value, path, problems):
         if value is not None:
             _check(spec[1], value, path, problems)
         return
-    if kind == "const":
+    if kind == "may":
+        _check(spec[1], value, path, problems)
+    elif kind == "const":
         if _found(value) != "int" or value != spec[1]:
             problems.append(f"{_where(path)}: wanted {_wanted(spec)}, got {_found(value)} {value!r}")
     elif kind == "oneof":
@@ -325,6 +333,8 @@ def _check(spec, value, path, problems):
             return
         for key, sub in spec[1].items():
             if key not in value:
+                if sub[0] == "may":
+                    continue
                 problems.append(f"{_key_path(path, key)}: missing key (wanted {_wanted(sub)})")
             else:
                 _check(sub, value[key], _key_path(path, key), problems)

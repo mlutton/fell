@@ -41,6 +41,7 @@ CASES = (
     "goals-stages", "lanes", "public-pr", "pr-not-read", "limit-line",
     "read-fresh", "read-stale", "read-failed",
     "ticket-open-question", "ticket-scope-with-pull", "ticket-nothing-written",
+    "not-for-owner",
 )
 
 
@@ -384,7 +385,8 @@ def coverage_problems(parsed, now):
       `fresh`, `stale` or `failed` (`failed` with a good read) at `now`, from the manifest's reads
       and the files they list;
     - `ticket-open-question`, `ticket-scope-with-pull`, `ticket-nothing-written`: ticket reads
-      with an unanswered question, scope and a pull request, or no question, newest comment or scope.
+      with an unanswered question, scope and a pull request, or no question, newest comment or scope;
+    - `not-for-owner`: a need with a number and `for_owner` false.
     """
     present = {
         "blocker-question": _has_section(parsed, SECTION_QUESTION),
@@ -398,6 +400,9 @@ def coverage_problems(parsed, now):
         "pr-not-read": _pr_not_read(parsed),
         "limit-line": any(
             need["number"] is None and need["section"] == SECTION_LIMIT for need in _needs(parsed)
+        ),
+        "not-for-owner": any(
+            need["number"] is not None and need.get("for_owner") is False for need in _needs(parsed)
         ),
     }
     read_cases = _read_states(parsed, now)

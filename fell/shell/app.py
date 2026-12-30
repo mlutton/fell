@@ -1,5 +1,5 @@
 """Fell's Now, Work, Ticket and Answer log screens, served to the machine they run on and, when remote access
-is set, to listed devices.
+is set, to the devices the Tailscale access rule admits.
 
     python3 -m fell.shell.app serve        serve the pages on 127.0.0.1 until stopped
     python3 -m fell.shell.app page now     print the Now page once to standard output
@@ -9,9 +9,10 @@ is set, to listed devices.
 
 Settings (the environment): `FELL_SOURCE` is `sample` or `home` (`fell.core.source`);
 `FELL_HOME_CHECKOUT` is the folder of a Home checkout, required for `home` and ignored for `sample`;
-`FELL_PORT` is a whole number from 1024 to 65535, 8420 when unset; `FELL_REMOTE_HOST` (one DNS name) and
-`FELL_REMOTE_DEVICES` (device addresses, comma-separated), set both or neither, let those devices read and
-answer through an HTTPS proxy on this machine, such as `tailscale serve`.
+`FELL_PORT` is a whole number from 1024 to 65535, 8420 when unset; `FELL_REMOTE_HOST` (one DNS name, with
+`:<port>` unless that is 80) lets a forwarded request for that host read and answer through a plain-HTTP
+proxy on this machine, such as `tailscale serve --http`. Fell checks no caller. It does not start while
+`FELL_REMOTE_DEVICES` is set.
 
 The shell here only gathers facts and acts: the decisions are `fell.core.screens` (what each screen
 shows), `fell.core.picture` (what is kept and how fresh it is) and `fell.core.access` (who may
@@ -40,8 +41,8 @@ The server binds 127.0.0.1 only. A request that carries no forwarding header is 
 framing. Exit codes:
 
 - 0: ok, and `serve` stopped by a signal
-- 1: FELL_SOURCE is unset or not allowed; `home` without FELL_HOME_CHECKOUT; FELL_PORT is bad; the remote
-  settings are bad or only one is set; the port cannot be listened on (one line on standard error)
+- 1: FELL_SOURCE is unset or not allowed; `home` without FELL_HOME_CHECKOUT; FELL_PORT is bad;
+  FELL_REMOTE_HOST is bad or FELL_REMOTE_DEVICES is set; the port cannot be listened on (one line on standard error)
 - 2: the sample cannot be read (one line on standard error)
 - 3: usage
 - 4: `page` was stopped by a signal
@@ -207,7 +208,7 @@ def _host_as_sent():
 def create_app(port, kept, clock, design=DESIGN, *, read_ticket=_unread_ticket,
                source=SOURCE_SAMPLE, run_answer=None, read_log=_missing_log, remote=None):
     """The Flask app for `port` with a clock in whole seconds and readers for tickets and the log.
-    `remote` is `None` or `(host, devices)` from `remote_of`."""
+    `remote` is `None` or the host from `remote_of`."""
     app = Flask(__name__, static_folder=None)
     app.jinja_env.filters["safe_link"] = safe_url
     app.jinja_env.filters["ticket_number"] = ticket_number
@@ -218,16 +219,15 @@ def create_app(port, kept, clock, design=DESIGN, *, read_ticket=_unread_ticket,
     token_lock = threading.Lock()
     issued = {}
 
-    def scheme_for(host):
+    def admits(host):
         return admitted(host, port, remote, *(request.headers.get(name) for name in FORWARDING_HEADERS))
 
     @app.before_request
     def only_admitted():
         # `request.host` falls back to the bind address when the header is missing.
-        g.scheme = scheme_for(request.headers.get("Host"))
-        if g.scheme is None:
+        if not admits(request.headers.get("Host")):
             return Response("", status=403)
-        if request.endpoint in ("ticket_page", "ticket_answer") and scheme_for(_host_as_sent()) is None:
+        if request.endpoint in ("ticket_page", "ticket_answer") and not admits(_host_as_sent()):
             return Response("", status=403)
         return None
 
@@ -327,7 +327,7 @@ def create_app(port, kept, clock, design=DESIGN, *, read_ticket=_unread_ticket,
             decision = repeated_fields(tuple(request.form.getlist("text")), tuple(request.form.getlist("token")))
             if decision is None:
                 facts = {
-                    "source": source, "number": requested, "port": port, "scheme": g.scheme,
+                    "source": source, "number": requested, "port": port,
                     "origin": _header_values("Origin"), "fetch_site": _header_values("Sec-Fetch-Site"),
                     "host": _host_as_sent(), "cookie": request.cookies.get(BROWSER_COOKIE),
                     "token": request.form.get("token"), "text": text,

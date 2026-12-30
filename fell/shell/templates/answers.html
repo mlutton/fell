@@ -1,10 +1,11 @@
 {% extends "base.html" %}
+{% import "macros.html" as m %}
 {% block title %}Answer log{% endblock %}
 {% block read %}
 {% if view.problem is not none %}
-<div class="read failed" role="status"><b>{{ view.notice }}.</b> {{ view.problem }}</div>
+<div class="read failed" role="status"><span><b class="bad">Answer log: the read at {{ view.attempt_at[11:16] }} failed.</b> {{ view.problem }}</span></div>
 {% else %}
-<div class="read ok" role="status">Answer log read at {{ view.read_at }} (just now).</div>
+<div class="read ok" role="status">{{ m.feed_line("Answer log", "fresh", view.read_at, view.attempt_at, view.read_age, none, []) }}</div>
 {% endif %}
 {% endblock %}
 {% block main %}
@@ -17,9 +18,9 @@
 {% if row.via is defined %}
 {% set ticket_href = row.ticket_url|safe_link %}
 {% set comment_href = row.comment_url|safe_link %}
-<li class="need"><time class="small text" datetime="{{ row.time }}">{{ row.time }}</time><div class="what">
-<p>{% if ticket_href %}<a href="{{ ticket_href }}">Ticket {{ row.number }}</a>{% else %}Ticket {{ row.number }}{% endif %}</p>
-<p class="text">{% if comment_href %}<a href="{{ comment_href }}">{{ row.comment_url }}</a>{% else %}{{ row.comment_url }}{% endif %}</p>
+<li class="need"><time class="small text" datetime="{{ row.time }}">{{ row.shown_time }}</time><div class="what">
+<p>{% if ticket_href %}<a href="{{ ticket_href }}">Ticket {{ row.number }} ↗</a>{% else %}Ticket {{ row.number }}{% endif %}</p>
+<p class="text">{% if comment_href %}<a href="{{ comment_href }}">See the comment ↗</a>{% else %}{{ row.comment_url }}{% endif %}</p>
 </div><p>via: {{ row.via }}</p></li>
 {% else %}
 <li class="need"><p class="kind">Malformed line</p><p class="text">{{ row.text }}</p></li>

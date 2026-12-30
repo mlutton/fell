@@ -60,7 +60,7 @@ A dashed box or a word in brackets stands where each belongs. The Ticket mock-up
 - A read can be good but partial: one repository is not read, and the read line says so. The mock-ups still say "Nothing needs you" then, though an item in that repository would be missed.
 - In the sample, pull request 5041 waits to be merged from 09:10 but was opened at 10:10.
 - The mock-ups load the Manrope typeface from Google Fonts. The app does not: it serves the font file itself from `fonts/` (stored as base64 text, `manrope.woff2.b64`, with its `OFL.txt` licence), so that a page asks nothing of another site.
-- The Answer log mock-ups follow the other screens, and the built page does not yet. The built page shows whole time stamps (`2031-03-05T12:00:00Z`) where the mock-ups show `12:00` or `5 Mar, 11:05`, and a comment's whole address where they show "See the comment ↗". When its read fails, it does not say when.
+- The built Answer log adds the year to a line from another year than the read (`31 Dec 2030, 23:59`). The mock-ups hold no such line.
 - A missing answer log file is shown as a log with no lines, not as a failed read.
 - Nothing on the screen changes while a recheck runs, though it can take a minute. The mock-ups show only what comes after.
 - The built pages differ from the mock-ups in these ways: a row on Now has no button or command, and gives its time as `2031-03-04 16:30 UTC`; the navigation holds only Now and Work; every page ends with a line on the Home checkout; and a good but partial read with no items says "Nothing is listed as needing you."

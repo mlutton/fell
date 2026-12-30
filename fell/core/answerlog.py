@@ -1,12 +1,13 @@
 """Decisions about the answer log, from the caller's settings, bytes, cookie and clock."""
 
-from fell.core.screens import ticket_url, time_text
+from fell.core.screens import age_text, ticket_url, time_text
 from fell.core.shapes import DIGITS, parse_time
 from fell.core.source import SOURCE_SAMPLE, sample_folder
 
 LOG_NAME = "answers.log"
 MAX_LINES = 10000
 MALFORMED_CHARACTERS = 300
+MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 
 def log_folder(env, source):
@@ -74,8 +75,16 @@ def new_lines(total, seen):
     return total
 
 
+def _shown_time(at, read_at):
+    """`5 Mar, 11:05` for a TIME string, or `5 Mar 2030, 11:05` when the read was in another year."""
+    year = "" if at[:4] == read_at[:4] else f" {at[:4]}"
+    return f"{int(at[8:10])} {MONTHS[int(at[5:7]) - 1]}{year}, {at[11:16]}"
+
+
 def answer_log_view(outcome, seen, now):
-    """A page and its Now notice, with a total only when the log was available."""
+    """A page and its Now notice, with a total only when the log was available. The log is read for each
+    request, so `attempt_at` is the present time whether or not the read was good."""
+    attempt_at = time_text(now)
     state, value = outcome
     if state == "missing":
         rows, problem = [], None
@@ -86,11 +95,14 @@ def answer_log_view(outcome, seen, now):
     else:
         rows, problem = [], "The answer log reader returned an unknown outcome."
     if problem is not None:
-        return {"rows": [], "total": None, "problem": problem, "notice": "The answer log could not be read"}
+        return {"rows": [], "total": None, "problem": problem, "attempt_at": attempt_at,
+                "notice": "The answer log could not be read"}
+    rows = [dict(row, shown_time=_shown_time(row["time"], attempt_at)) if "time" in row else row for row in rows]
     total = len(rows)
     count = new_lines(total, seen)
     lines = "1 new line" if count == 1 else f"{count or 'No'} new lines"
     return {
-        "rows": rows, "total": total, "problem": None, "read_at": time_text(now),
+        "rows": rows, "total": total, "problem": None,
+        "attempt_at": attempt_at, "read_at": attempt_at, "read_age": age_text(0),
         "notice": f"{lines} in the answer log since you last looked",
     }

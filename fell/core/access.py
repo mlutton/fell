@@ -6,11 +6,11 @@ header names the machine's own loopback address on the app's port: any other nam
 or a port that does not match is refused, so a page another site makes the browser ask for (a
 rebinding of a name to this machine) is never answered.
 
-Remote access is one extra HTTPS host, served by `tailscale serve` on this machine, for listed devices
-only. `remote_of(env)` reads the two settings from a mapping, and `admitted(...)` answers with the
-origin scheme (`http` or `https`) for a request that may be served, or `None`. A request that carries
-any of the four forwarding headers, even empty, came through a proxy: the loopback `Host` it may carry
-says nothing about where it started, so it is judged by the remote settings alone.
+Remote access is one extra plain-HTTP host, served by `tailscale serve --http` on this machine. Fell
+checks no caller: which devices get in is the Tailscale access rule's to decide. `remote_of(env)` reads
+the setting from a mapping, and `admitted(...)` says whether a request may be served. A request that
+carries any of the four forwarding headers, even empty, came through a proxy: the loopback `Host` it
+may carry says nothing about where it started, so it is judged by the remote setting alone.
 
 No function reads a clock, a file, the environment or the network. Escaping a string for a page is the
 template's, not these.
@@ -20,7 +20,6 @@ SCHEME = "https://"
 
 LETTERS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
 LABEL_CHARACTERS = LETTERS + "0123456789-"
-DEVICE_CHARACTERS = "0123456789abcdef.:"
 
 
 def safe_url(text):
@@ -49,42 +48,50 @@ def _is_host_name(text):
     return any(c in LETTERS for c in labels[-1])
 
 
-def _is_device(text):
-    return ("." in text or ":" in text) and all(c in DEVICE_CHARACTERS for c in text)
+def _is_port(text):
+    """1 to 65535 in ASCII digits with no leading zero, and not 80: a browser never sends `:80`."""
+    if not 0 < len(text) <= 5 or not (text.isascii() and text.isdigit()) or text.startswith("0"):
+        return False
+    return int(text) <= 65535 and text != "80"
+
+
+def _is_remote_host(text):
+    name, colon, port = text.partition(":")
+    return _is_host_name(name) and (not colon or _is_port(port))
 
 
 def remote_of(env):
-    """`(None, None)` when `FELL_REMOTE_HOST` and `FELL_REMOTE_DEVICES` are both unset (remote access is
-    off); `((host, devices), None)` for a good pair, the host in lower case and the devices a tuple;
-    else `(None, line)`. The host is a DNS name of at least two labels whose last holds a letter, so an
-    address is refused. Each device is an address written with `0123456789abcdef.:` only."""
-    host, devices = env.get("FELL_REMOTE_HOST"), env.get("FELL_REMOTE_DEVICES")
-    if host is None and devices is None:
+    """`(None, None)` when `FELL_REMOTE_HOST` is unset (remote access is off); `(host, None)` for a good
+    one, in lower case with any port; else `(None, line)`. The host is a DNS name of at least two labels
+    whose last holds a letter, so an address is refused, with an optional `:<port>`. `FELL_REMOTE_DEVICES`
+    set to anything, even empty, is refused first: a device list that Fell no longer applies must not
+    look as if it did."""
+    if env.get("FELL_REMOTE_DEVICES") is not None:
+        return (None, "FELL_REMOTE_DEVICES is set, so Fell did not run the command: Fell no longer limits devices, "
+                      "the Tailscale access rule does")
+    host = env.get("FELL_REMOTE_HOST")
+    if host is None:
         return (None, None)
-    if host is None or devices is None:
-        return (None, "FELL_REMOTE_HOST and FELL_REMOTE_DEVICES turn remote access on together; set both or neither")
-    if not _is_host_name(host):
-        return (None, f"FELL_REMOTE_HOST is {host!r}; set it to one DNS name such as fell.example, with no scheme, port or final dot, not an address")
-    listed = tuple(devices.split(","))
-    if not all(_is_device(device) for device in listed):
-        return (None, f"FELL_REMOTE_DEVICES is {devices!r}; set it to device addresses in lower case, comma-separated, with no spaces")
-    return ((host.lower(), listed), None)
+    if not _is_remote_host(host):
+        return (None, f"FELL_REMOTE_HOST is {host!r}, so Fell did not run the command: set it to one DNS name, with "
+                      "an optional port from 1 to 65535 other than 80, such as fell.example:8430, with no scheme or "
+                      "final dot, not an address")
+    return (host.lower(), None)
 
 
 def admitted(host, port, remote, forwarded_for, forwarded_host, forwarded_proto, funnel):
-    """The origin scheme of a request that may be served, else `None`. `host` is the request's `Host`
-    header; `remote` is `None` or `(host, devices)` from `remote_of`; each forwarded value is the header's
-    text, or `None` when the request does not carry it.
+    """True only for a request that may be served. `host` is the request's `Host` header; `remote` is
+    `None` or the host from `remote_of`; each forwarded value is the header's text, or `None` when the
+    request does not carry it.
 
-    With none of the four headers, the request is from this machine: `http` when `host_allowed`. With
-    any of them it is forwarded: `https` only when remote access is on, `host` in lower case is the remote
-    host, `forwarded_proto` is exactly `https`, `forwarded_for` is exactly one listed address and there
-    is no `funnel` header."""
+    With none of the four headers, the request is from this machine: `host_allowed`. With any of them it
+    is forwarded: admitted only when remote access is on, `host` in lower case is the remote host,
+    `forwarded_for` is present, not empty and holds no comma, and there is neither a `forwarded_proto`
+    header (`tailscale serve` sends one only over HTTPS) nor a `funnel` header."""
     if all(value is None for value in (forwarded_for, forwarded_host, forwarded_proto, funnel)):
-        return "http" if host_allowed(host, port) else None
-    if remote is None or funnel is not None or forwarded_proto != "https":
-        return None
-    remote_host, devices = remote
-    if not isinstance(host, str) or host.lower() != remote_host or forwarded_for not in devices:
-        return None
-    return "https"
+        return host_allowed(host, port)
+    if remote is None or funnel is not None or forwarded_proto is not None:
+        return False
+    if not isinstance(host, str) or host.lower() != remote:
+        return False
+    return isinstance(forwarded_for, str) and forwarded_for != "" and "," not in forwarded_for

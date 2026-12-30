@@ -25,7 +25,7 @@ The tests alone: `python3 checks/run_tests.py`, in a virtual environment made as
 
 ## Running the pages
 
-Now, Work, Ticket and the Answer log are available on this machine, and on listed devices under [remote access](#remote-access). In a virtual environment that holds the requirements (see above), start Fell with:
+Now, Work, Ticket and the Answer log are available on this machine, and under [remote access](#remote-access) on the devices your Tailscale access rule admits. In a virtual environment that holds the requirements (see above), start Fell with:
 
 ```
 FELL_SOURCE=sample python3 -m fell.shell.app serve
@@ -45,28 +45,27 @@ In Home mode Fell reads `answers.log` from `FELL_STATE_DIR` when set. The fallba
 
 ## Remote access
 
-Fell can also be opened from other devices over Tailscale, through `tailscale serve` on the machine that runs it. It has no login and posts answers under your name, so it takes requests only from the devices you list.
+Fell can also be opened from other devices over Tailscale, through `tailscale serve` on the machine that runs it, over plain HTTP inside the tailnet. It has no login, checks no caller and posts answers under your name. The Tailscale access rule is the only limit on which devices get in: any device it admits can post under your name, an agent running on it included. A program on the machine that runs Fell can forge the headers.
 
-Two settings turn it on. Set both or neither; with one alone, or a bad value, Fell does not start.
+One setting turns it on: `FELL_REMOTE_HOST`, the exact `Host` the browser sends. That is the DNS name with `:<serve port>`; for serve port 80 give the name alone. No scheme, no final dot. With a bad value Fell does not start. Fell also does not start while `FELL_REMOTE_DEVICES` is set: it keeps no device list.
 
-- `FELL_REMOTE_HOST`: the one DNS name the devices use, with no scheme, port or final dot.
-- `FELL_REMOTE_DEVICES`: the device addresses, comma-separated with no spaces, in lower case. List both the IPv4 and the IPv6 address of each device (`tailscale ip <device>`).
-
-A forwarded request is answered only when its `Host` is that name, `X-Forwarded-Proto` is `https`, `X-Forwarded-For` is exactly one listed address and it carries no `Tailscale-Funnel-Request` header.
+A forwarded request is answered only when its `Host` is that value, it has one `X-Forwarded-For` address, and it carries no `X-Forwarded-Proto` or `Tailscale-Funnel-Request` header.
 
 ```
-FELL_SOURCE=sample FELL_PORT=8430 FELL_REMOTE_HOST=fell.example \
-  FELL_REMOTE_DEVICES=192.0.2.7,2001:db8::7 python3 -m fell.shell.app serve
-tailscale serve --bg 8430
+FELL_SOURCE=sample FELL_PORT=8430 FELL_REMOTE_HOST=fell.example:8430 \
+  python3 -m fell.shell.app serve
+tailscale serve --bg --http=8430 8430
 ```
 
-The values above are examples; `tailscale serve --bg <port>` serves HTTPS on port 443.
+The values above are examples; the form is `tailscale serve --bg --http=<serve port> <FELL_PORT>`.
 
+- Open it by typing the whole address, `http://` included, such as `http://fell.example:8430/now`, and bookmark it. The browser may show "Not secure".
+- Open it only with Tailscale connected: plain HTTP does not prove which machine answered.
+- A browser sends no `Sec-Fetch-Site` over plain HTTP, so any web page open on an admitted device, or on the machine that runs Fell, can make Fell read a ticket through the remote address, though that page cannot see the result or post.
 - Stop any older Fell on the port, and open the new one on this machine before you run `serve`.
-- `serve --bg` stays on and forwards to whatever holds the port. Give the served Fell its own `FELL_PORT`, not the default 8420 that any other checkout of Fell uses. It must equal the port given to `serve`, which nothing checks.
+- `serve --bg` stays on and forwards to whatever holds the port. Give the served Fell its own `FELL_PORT`, not the default 8420 that any other checkout of Fell uses. The last number given to `serve` must equal that `FELL_PORT`, which nothing checks.
 - Turn remote access off with `tailscale serve reset`.
-- Never use `tailscale funnel`, which is public, or a serve mode other than the HTTPS web proxy (not `--tcp`, `--tls-terminated-tcp` or `--tun`). Those pass bytes through with no headers, so Fell cannot tell a remote device from a local one.
-- A program on this machine can forge the headers, and a listed device that runs agents lets them post.
+- Never use `tailscale funnel`, which is public, or a serve mode other than the web proxy (not `--tcp`, `--tls-terminated-tcp` or `--tun`). Those pass bytes through with no headers, so Fell cannot tell a remote device from a local one.
 
 ## Commit hooks
 

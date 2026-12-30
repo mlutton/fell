@@ -2,7 +2,8 @@
 
 import unittest
 
-from fell.core.answerlog import answer_rows, log_folder, new_lines
+from fell.core.answerlog import answer_log_view, answer_rows, log_folder, new_lines
+from fell.core.shapes import parse_time
 
 
 class AnswerRows(unittest.TestCase):
@@ -68,6 +69,23 @@ class AnswerRows(unittest.TestCase):
                 rows, problem = answer_rows(data)
                 self.assertEqual(len(rows), count)
                 self.assertEqual(problem, "The answer log exceeds 10000 lines." if len(data) > 10000 else None)
+
+
+class AnswerTimes(unittest.TestCase):
+    def test_a_row_shows_a_short_time_with_the_year_only_when_the_read_is_in_another(self):
+        read_in_2031 = parse_time("2031-03-05T12:00:00Z")
+        cases = (
+            ("2031-03-05T11:05:00Z", "5 Mar, 11:05"),
+            ("2031-12-31T23:59:59Z", "31 Dec, 23:59"),
+            ("2031-01-01T00:00:00Z", "1 Jan, 00:00"),
+            ("2030-12-31T23:59:59Z", "31 Dec 2030, 23:59"),
+            ("2032-01-01T00:00:00Z", "1 Jan 2032, 00:00"),
+        )
+        for at, shown in cases:
+            with self.subTest(at=at):
+                line = f"{at}\t5012\thttps://github.com/sample-org/sample-home/issues/5012#issuecomment-5001\tvia: fell\n"
+                row, = answer_log_view(("read", line.encode()), None, read_in_2031)["rows"]
+                self.assertEqual((row["time"], row["shown_time"]), (at, shown))
 
 
 class AnswerSettings(unittest.TestCase):

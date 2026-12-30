@@ -691,6 +691,19 @@ class RowsNotForTheOwner(unittest.TestCase):
         _, waits = ticket_joins(5, {"good": None}, row, now_view(row, NOW))
         self.assertEqual(waits, [{"kind": "release", "wait_text": "4 h"}])
 
+    def test_a_counted_pull_request_row_keeps_the_ticket_from_reading_as_not_waiting(self):
+        self.both["launches"] = [launch(5, prs=[pull(77)])]
+        for section in ("merge a pull request", "pull request, not checked"):
+            with self.subTest(section=section):
+                both = dict(self.both, needs=[
+                    listed("dispatched", 5, None, False), listed(section, 77, None),
+                ])
+                row = hand_row(both)
+                view = now_view(row, NOW)
+                self.assertEqual((view.get("count"), view["items"][0]["ticket_number"]), (1, 5))
+                _, waits = ticket_joins(5, {"good": None}, row, view)
+                self.assertIsNone(waits)
+
     def test_the_wait_bars_of_the_counted_rows_are_scaled_to_the_counted_rows_only(self):
         items = now_view(self.row([
             listed("release", 1, "2031-03-01T08:00:00Z", False),

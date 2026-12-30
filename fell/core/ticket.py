@@ -65,7 +65,8 @@ def ticket_joins(number, plan_feed, work_feed, now_view):
     """Plan sections and direct work needs for a ticket, in screen order.
 
     UNREAD means the feed has no usable read. None means the usable read has no matching row.
-    For the waits, NOT_WAITING means its only matching rows are in Now's `others`.
+    For the waits, NOT_WAITING means Now's `others` has a row of the ticket and its `items` has
+    none, pull request rows included.
     Work wait ordering and ages come from Now; PR needs carry a PR number.
     """
     plan = UNREAD
@@ -78,10 +79,8 @@ def ticket_joins(number, plan_feed, work_feed, now_view):
             for item in now_view["items"]
             if item["ticket_number"] == number and item["kind"] not in PR_SECTIONS
         ] or None
-        if waits is None and any(
-            item["ticket_number"] == number and item["kind"] not in PR_SECTIONS
-            for item in now_view.get("others", [])
-        ):
+        counted = any(item["ticket_number"] == number for item in now_view["items"])
+        if not counted and any(item["ticket_number"] == number for item in now_view.get("others", [])):
             waits = NOT_WAITING
     return plan, waits
 

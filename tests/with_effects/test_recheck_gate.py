@@ -138,6 +138,22 @@ class RecheckGate(unittest.TestCase):
         self.join()
         self.assertEqual((self.results, read.calls), (["raised", False, True], 2))
 
+    def test_a_read_that_raises_after_a_good_one_is_not_reused_as_good(self):
+        ends = iter([True, RuntimeError("the read broke")])
+
+        def read():
+            end = next(ends)
+            if isinstance(end, Exception):
+                raise end
+            return end
+
+        gate = ReadGate(read, self.clock)
+        for at in (0, 11, 14):
+            self.clock.now = at
+            self.start(gate, True)
+            self.join()
+        self.assertEqual(self.results, [True, "raised", False])
+
     def test_a_home_poll_that_waited_is_stamped_with_the_time_after_the_wait(self):
         clock, stamps, seconds = Clock(), [], [1000000]
         entered, go = threading.Event(), threading.Event()

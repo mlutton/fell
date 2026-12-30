@@ -226,6 +226,22 @@ class RecheckRoute(Sample):
         self.assertLess(page.index(line), page.index('<ol class="needs">'))
         self.assertIn("3 things need you", page)
 
+    def test_two_dropped_items_are_named_in_one_line_and_a_listed_one_says_so(self):
+        client = self.make_app().test_client()
+        fields = fields_of(self.page(client))
+
+        def change(needs):
+            kept = [need for need in needs if need["number"] != 5041]
+            for need in kept:
+                if need["number"] == 5017:
+                    need["for_owner"] = False
+            return kept
+
+        self.change(needs=change)
+        page = self.press(client, fields).get_data(as_text=True)
+        self.assertIn("Dropped off: 5017 Choose the label font (listed below); "
+                      "PR 5041 Import the seed list from a spreadsheet.</p>", page)
+
     def test_nothing_changed_says_nothing_dropped_off_and_a_later_get_says_nothing(self):
         client = self.make_app().test_client()
         page = self.press(client, fields_of(self.page(client))).get_data(as_text=True)

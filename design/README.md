@@ -26,7 +26,7 @@ Decisions and History have a place in the navigation and no screen.
 - **Empty is not failed.** "Nothing needs you" appears only after a good read.
 - **Gold is rare.** It marks the count in the navigation and the longest wait: the bar in light, the bar and its time in dark. With nothing waiting there is no count and no wait, and in dark the heading "Nothing needs you" takes the gold instead. There is no red: a failure is the solid band.
 - **The marks.** Part woven is under way, fully woven is done, bare threads are blocked, a dashed outline is not started, a filled square waits on the owner. The words always stand beside the mark.
-- **One action.** Posting an answer on the Ticket screen. Merging is a link to GitHub; releasing a ticket and opening a session are commands shown as text to copy.
+- **One action.** Posting an answer on the Ticket screen. Recheck now, on the Now screen, is a second button and only reads. Merging is a link to GitHub; releasing a ticket and opening a session are commands shown as text to copy.
 
 ## The data
 

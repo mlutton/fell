@@ -296,6 +296,8 @@ class RowsNotForTheOwner(Variants):
             both["read_at"] = "2031-03-05T11:40:00Z"
 
         page = self.get("now", self.folder(change))
+        self.assertIn("Nothing needed you at", page)
+        self.assertIn(HEADING, page)
         self.assertLess(page.index("Nothing needed you at"), page.index(HEADING))
 
     def test_no_false_row_leaves_the_heading_out(self):

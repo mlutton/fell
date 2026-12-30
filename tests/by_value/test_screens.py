@@ -694,7 +694,7 @@ class RowsNotForTheOwner(unittest.TestCase):
             listed("release", 2, "2031-03-05T08:00:00Z"),
             listed("release", 3, "2031-03-05T10:00:00Z"),
         ]), NOW)["items"]
-        self.assertEqual(items[0]["number"], 2)
+        self.assertEqual([item["number"] for item in items], [2, 3])
         self.assertEqual(items[0]["wait_percent"], 100)
 
 

@@ -73,6 +73,7 @@ from fell.core.answer import (
 from fell.core.answerlog import answer_log_view, log_folder
 from fell.core.picture import POLL_SECONDS, current_picture, remember
 from fell.core.recheck import needs_read, recheck_allowed, recheck_result, seen_rows
+from fell.core.rows import comment_heading, other_repository, pull_state, row_parts, since_text, text_below_heading
 from fell.core.screens import checkout_line, now_view, time_text, work_view
 from fell.core.shapes import KIND_BOTH, KIND_PLAN, SAMPLE_KINDS, parse_time
 from fell.core.source import HOME_READS, SOURCE_HOME, SOURCE_SAMPLE, sample_folder, source_of
@@ -214,10 +215,12 @@ def screens(kept, now):
 def render_screen(name, kept, now, *, answers_notice=None, can_recheck=False, rechecked=None):
     """The HTML of the screen `name` (`now` or `work`); needs an application context. `rechecked` is
     `(success, rows seen)` for the page after a press: its result line comes from the view shown."""
-    now_screen, work_screen, line, _ = screens(kept, now)
+    now_screen, work_screen, line, picture = screens(kept, now)
+    good = picture[KIND_BOTH]["good"]
     view = now_screen if name == "now" else work_screen
     result = None if rechecked is None else recheck_result(rechecked[0], now_screen, rechecked[1])
     return render_template(f"{name}.html", page=name, view=view, nav_count=now_screen["count"], checkout=line,
+                           repo=good[3]["repo"] if good is not None else None,
                            answers_notice=answers_notice, can_recheck=can_recheck, result=result)
 
 
@@ -247,6 +250,8 @@ def create_app(port, kept, clock, design=DESIGN, *, read_ticket=_unread_ticket,
     app = Flask(__name__, static_folder=None)
     app.jinja_env.filters["safe_link"] = safe_url
     app.jinja_env.filters["ticket_number"] = ticket_number
+    for words in (comment_heading, other_repository, pull_state, row_parts, since_text, text_below_heading):
+        app.jinja_env.filters[words.__name__] = words
     stylesheet = (design / "fell.css").read_bytes()
     font = base64.b64decode((design / "fonts" / "manrope.woff2.b64").read_bytes())
     ticket_lock = threading.Lock()

@@ -1,11 +1,12 @@
 """The screens of Fell: what the reads say, as pure decisions on values.
 
-`age_text` and `time_text` turn whole seconds since 1970 into text; `checkout_line` is one line on
-a local checkout against origin/main; `now_view` turns the `work-status-both` row of
-`fell.core.picture` into what one screen shows at a time; `work_view` joins that row with the
-`plan-view` row and the plan's lanes. Every function takes its time as a value (whole seconds, or
-the TIME strings the data carries); nothing here reads a clock, a file, the environment or a
-process. Strings that come from the data are carried as given, never changed or followed.
+`age_text` and `time_text` turn whole seconds since 1970 into text, and `wait_text` a wait, in days once
+it is long; `shown_time` shortens a TIME string; `checkout_line` is one line on a local checkout against
+origin/main; `now_view` turns the `work-status-both` row of `fell.core.picture` into what one screen
+shows at a time; `work_view` joins that row with the `plan-view` row and the plan's lanes. Every function
+takes its time as a value (whole seconds, or the TIME strings the data carries); nothing here reads a
+clock, a file, the environment or a process. Strings that come from the data are carried as given, never
+changed or followed.
 """
 
 from fell.core.shapes import parse_time
@@ -15,6 +16,12 @@ PR_SECTIONS = ("merge a pull request", "pull request, not checked")
 
 # The plan ticket states that mean work is moving, and the one that means it is blocked.
 MOVING_STATES = ("building", "shaping", "review")
+
+MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+# A wait is said in days from two of them on.
+DAY_SECONDS = 86400
+DAYS_FROM = 2 * DAY_SECONDS
 
 # The characters a repository name part may hold: letters, digits, `.`, `_`, `-`.
 REPO_CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-"
@@ -49,6 +56,19 @@ def time_text(seconds):
     month = mp + 3 if mp < 10 else mp - 9
     year = year + 1 if month <= 2 else year
     return f"{year:04d}-{month:02d}-{day:02d}T{rest // 3600:02d}:{rest % 3600 // 60:02d}:{rest % 60:02d}Z"
+
+
+def wait_text(seconds):
+    """`<d> days`, whole days only, from 48 hours on; `age_text` below that."""
+    if seconds >= DAYS_FROM:
+        return f"{seconds // DAY_SECONDS} days"
+    return age_text(seconds)
+
+
+def shown_time(at, read_at):
+    """`5 Mar, 11:05` for a TIME string, or `5 Mar 2030, 11:05` when the read was in another year."""
+    year = "" if at[:4] == read_at[:4] else f" {at[:4]}"
+    return f"{int(at[8:10])} {MONTHS[int(at[5:7]) - 1]}{year}, {at[11:16]}"
 
 
 def _is_commit(commit):
@@ -164,7 +184,7 @@ def _items(value, needs, now):
         items.append({
             "kind": need["section"], "number": number, "title": need["title"], "labels": need["labels"],
             "lines": need["lines"], "since": since, "wait_seconds": wait,
-            "wait_text": age_text(wait) if wait is not None else None,
+            "wait_text": wait_text(wait) if wait is not None else None,
             "number_label": f"PR {number}" if is_pr else str(number),
             "wait_percent": None,
             "ticket_number": ticket_number, "ticket_url": ticket_url(ticket_number, repo), "prs": prs,

@@ -63,7 +63,7 @@ The values above are examples; the form is `tailscale serve --bg --http=<serve p
 - Open it only with Tailscale connected: plain HTTP does not prove which machine answered.
 - A browser sends no `Sec-Fetch-Site` over plain HTTP, so any web page open on an admitted device, or on the machine that runs Fell, can make Fell read a ticket through the remote address, though that page cannot see the result or post.
 - Stop any older Fell on the port, and open the new one on this machine before you run `serve`.
-- `serve --bg` stays on and forwards to whatever holds the port. Give the served Fell its own `FELL_PORT`, not the default 8420 that any other checkout of Fell uses. It must equal the port given to `serve`, which nothing checks.
+- `serve --bg` stays on and forwards to whatever holds the port. Give the served Fell its own `FELL_PORT`, not the default 8420 that any other checkout of Fell uses. The last number given to `serve` must equal that `FELL_PORT`, which nothing checks.
 - Turn remote access off with `tailscale serve reset`.
 - Never use `tailscale funnel`, which is public, or a serve mode other than the web proxy (not `--tcp`, `--tls-terminated-tcp` or `--tun`). Those pass bytes through with no headers, so Fell cannot tell a remote device from a local one.
 

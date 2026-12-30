@@ -87,7 +87,7 @@ def admitted(host, port, remote, forwarded_for, forwarded_host, forwarded_proto,
     With none of the four headers, the request is from this machine: `host_allowed`. With any of them it
     is forwarded: admitted only when remote access is on, `host` in lower case is the remote host,
     `forwarded_for` is present, not empty and holds no comma, and there is neither a `forwarded_proto`
-    header (only an HTTPS proxy sends one) nor a `funnel` header."""
+    header (`tailscale serve` sends one only over HTTPS) nor a `funnel` header."""
     if all(value is None for value in (forwarded_for, forwarded_host, forwarded_proto, funnel)):
         return host_allowed(host, port)
     if remote is None or funnel is not None or forwarded_proto is not None:

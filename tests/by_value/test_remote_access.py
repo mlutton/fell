@@ -83,7 +83,7 @@ class Admitted(unittest.TestCase):
                 self.assertIs(forwarded(forwarded_for=forwarded_for), False)
 
     def test_row_9_any_proto_header_is_refused(self):
-        """Pins a refusal the old code gave too."""
+        """For `https` the old code admitted a listed device; for the other two it refused."""
         for proto in ("", "http", "https"):
             with self.subTest(proto=proto):
                 self.assertIs(forwarded(forwarded_proto=proto), False)

@@ -68,6 +68,10 @@ def break_limit_line(parsed):
     without_need(parsed, "not read in full")
 
 
+def break_not_for_owner(parsed):
+    without_need(parsed, "shaped, waiting")
+
+
 def break_fresh(parsed):
     parsed["reads"]["reads"][0]["at"] = "2031-03-05T11:00:00Z"
 
@@ -94,6 +98,7 @@ BREAKS = (
     ("public-pr", break_public_pr_url),
     ("pr-not-read", break_pr_not_read),
     ("limit-line", break_limit_line),
+    ("not-for-owner", break_not_for_owner),
     ("read-fresh", break_fresh),
     ("read-stale", break_stale),
     ("read-failed", break_failed),
@@ -104,8 +109,8 @@ BREAKS = (
 
 
 class Coverage(unittest.TestCase):
-    def test_the_fixture_covers_all_sixteen_cases(self):
-        self.assertEqual(len(CASES), 16)
+    def test_the_fixture_covers_all_seventeen_cases(self):
+        self.assertEqual(len(CASES), 17)
         self.assertEqual(coverage_problems(fx.parsed(), NOW), [])
 
     def test_coverage_problems_names_each_missing_case(self):
@@ -122,7 +127,7 @@ class Coverage(unittest.TestCase):
 
     def test_an_empty_sample_misses_every_case(self):
         problems = coverage_problems({}, NOW)
-        self.assertEqual(len(problems), 16, problems)
+        self.assertEqual(len(problems), 17, problems)
         for case in CASES:
             self.assertTrue(any(case in line for line in problems), case)
 

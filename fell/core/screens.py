@@ -136,10 +136,10 @@ def _pr_match(launches, number, repo):
     return None
 
 
-def _items(value, now):
-    """The screen's items from a good work value: the needs that have a number, the ones with a
-    `since` first by `since` ascending and ties by number, then the rest by number."""
-    needs = value["needs"]
+def _items(value, needs, now):
+    """The screen's items for `needs`, rows of a good work value: the ones that have a number, the
+    ones with a `since` first by `since` ascending and ties by number, then the rest by number. The
+    wait bars are scaled to the longest wait among these rows."""
     with_since = [need for need in needs if need["number"] is not None and need["since"] is not None]
     without_since = [need for need in needs if need["number"] is not None and need["since"] is None]
     ordered = sorted(with_since, key=lambda need: (parse_time(need["since"]), need["number"]))
@@ -181,8 +181,11 @@ def _items(value, now):
 
 def now_view(row, now):
     """What one screen shows from the `work-status-both` row of `fell.core.picture` at `now`: the
-    mode (`unread`, `empty` or `items`), the tense, and the items, notes and `not_listed` of the
-    good read. With no good read the mode is `unread` and the lists are empty."""
+    mode (`unread`, `empty` or `items`), the tense, and the items, others, notes and `not_listed`
+    of the good read. `items` and `count` hold the numbered rows that wait on the owner: those whose
+    `for_owner` is true or absent. `others` holds the numbered rows with `for_owner` false, built and
+    ordered the same way. The mode is `empty` when `items` is. With no good read the mode is
+    `unread` and the lists are empty."""
     good = row["good"]
     value = good[3] if good is not None else None
     if value is None:
@@ -198,11 +201,14 @@ def now_view(row, now):
             "not_read": row["not_read"],
             "count": 0,
             "items": [],
+            "others": [],
             "notes": [],
             "not_listed": None,
         }
     numbered = [need for need in value["needs"] if need["number"] is not None]
-    mode = "empty" if not numbered else "items"
+    counted = [need for need in numbered if need.get("for_owner") is not False]
+    others = [need for need in numbered if need.get("for_owner") is False]
+    mode = "empty" if not counted else "items"
     return {
         "mode": mode,
         "tense": "present" if row["state"] == "fresh" else "past",
@@ -213,8 +219,9 @@ def now_view(row, now):
         "read_state": row["state"],
         "problem": row["problem"],
         "not_read": row["not_read"],
-        "count": len(numbered),
-        "items": _items(value, now),
+        "count": len(counted),
+        "items": _items(value, counted, now),
+        "others": _items(value, others, now),
         "notes": [
             {"kind": need["section"], "lines": need["lines"]}
             for need in value["needs"] if need["number"] is None

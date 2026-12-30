@@ -79,7 +79,7 @@ def text_of(page):
 class TheRealSample(Variants):
     def test_ticket_links_follow_the_order_of_now_items_and_work_rows(self):
         for page, expected in (
-            ("now", ["5012", "5017", "5011", "5021"]),
+            ("now", ["5012", "5017", "5011", "5021", "5013"]),
             ("work", ["5011", "5012", "5013", "5016", "5017", "5018", "5021", "5022"]),
         ):
             with self.subTest(page=page):
@@ -105,7 +105,7 @@ class TheRealSample(Variants):
         self.assertIn("4 things need you", text)
         self.assertIn("Longest wait first.", text)
         numbers = re.findall(r'<span class="num">([^<]*)</span>', page)
-        self.assertEqual(numbers, ["5012", "5017", "PR 5041", "5021"])
+        self.assertEqual(numbers, ["5012", "5017", "PR 5041", "5021", "5013"])
         for words in ("19 h 30 min", "4 h", "2 h 50 min", "No time given", "In part:", "sample-org/sample-extras was not read",
                       "not read in full", "a few items were not listed"):
             self.assertIn(words, text)
@@ -171,7 +171,7 @@ class VariantsOfNow(Variants):
 
         page = self.get("now", self.folder(unmatch_pull))
         self.assertRegex(page, r'<h2>Import the seed list from a spreadsheet\s+<span class="num">PR 5041</span>')
-        self.assertEqual(re.findall(r'href="/ticket/(\d+)"', page), ["5012", "5017", "5021"])
+        self.assertEqual(re.findall(r'href="/ticket/(\d+)"', page), ["5012", "5017", "5021", "5013"])
 
     def clear_needs(self, manifest, both, plan):
         both["needs"] = []
@@ -215,7 +215,7 @@ class VariantsOfNow(Variants):
         self.assertIn("Work: the read at 11:59 failed.", text)
         self.assertIn("Showing the read from 11:58, 1 min ago.", text)
         self.assertIn("4 things needed you at 11:58", text)
-        self.assertEqual(re.findall(r'<span class="num">([^<]*)</span>', page), ["5012", "5017", "PR 5041", "5021"])
+        self.assertEqual(re.findall(r'<span class="num">([^<]*)</span>', page), ["5012", "5017", "PR 5041", "5021", "5013"])
 
     def test_a_failed_read_with_no_earlier_one_is_the_no_read_page_with_status_200(self):
         def only_failed(manifest, both, plan):
@@ -241,6 +241,73 @@ class VariantsOfNow(Variants):
             both["not_listed"] = ""
 
         self.assertIn("1 thing needs you", text_of(self.get("now", self.folder(one))))
+
+
+HEADING = "Listed, not waiting on you"
+
+
+def counted_and_listed(page):
+    """(the counted list, the section of rows that do not wait), each "" when the page has none."""
+    counted = re.search(r'<ol class="needs">.*?</ol>', page, re.S)
+    listed = re.search(r'<section class="others">.*?</section>', page, re.S)
+    return (counted.group(0) if counted else ""), (listed.group(0) if listed else "")
+
+
+class RowsNotForTheOwner(Variants):
+    def all_false(self, manifest, both, plan):
+        for need in both["needs"]:
+            if need["number"] is not None:
+                need["for_owner"] = False
+
+    def test_the_section_is_outside_the_counted_list_with_no_wait_bar(self):
+        counted, listed = counted_and_listed(self.get("now"))
+        self.assertIn(HEADING, listed)
+        for words in ("shaped, waiting", "Show the sowing month on each seed", "5013", "blocked by #5012",
+                      'href="/ticket/5013"', "No pull request"):
+            self.assertIn(words, listed)
+        self.assertNotIn("5013", counted)
+        for absent in ('class="wait"', 'class="age"', 'class="need"', 'class="needs"', "since 2031"):
+            self.assertNotIn(absent, listed)
+
+    def test_every_row_false_says_nothing_is_listed_and_shows_no_count(self):
+        page = self.get("now", self.folder(self.all_false))
+        counted, listed = counted_and_listed(page)
+        self.assertEqual(counted, "")
+        self.assertIn("5012", listed)
+        self.assertNotIn('class="count"', page)
+        self.assertIn("Nothing is listed as needing you.", page)
+        self.assertLess(page.index("Nothing is listed as needing you."), page.index(HEADING))
+
+    def test_every_row_false_and_all_read_says_nothing_needs_you(self):
+        def change(manifest, both, plan):
+            self.all_false(manifest, both, plan)
+            both["not_read"] = []
+            next(r for r in manifest["reads"] if r["at"] == "2031-03-05T11:58:30Z")["exit"] = 0
+
+        page = self.get("now", self.folder(change))
+        self.assertIn("Nothing needs you", page)
+        self.assertLess(page.index("Nothing needs you"), page.index(HEADING))
+
+    def test_every_row_false_in_a_stale_read_keeps_the_section_below_the_past_heading(self):
+        def change(manifest, both, plan):
+            self.all_false(manifest, both, plan)
+            manifest["reads"][read_at(manifest, "work-status-both", "2031-03-05T11:50:00Z")]["at"] = "2031-03-05T11:30:00Z"
+            manifest["reads"][read_at(manifest, "work-status-both", "2031-03-05T11:58:30Z")]["at"] = "2031-03-05T11:40:00Z"
+            both["read_at"] = "2031-03-05T11:40:00Z"
+
+        page = self.get("now", self.folder(change))
+        self.assertIn("Nothing needed you at", page)
+        self.assertIn(HEADING, page)
+        self.assertLess(page.index("Nothing needed you at"), page.index(HEADING))
+
+    def test_no_false_row_leaves_the_heading_out(self):
+        """Pins unchanged behaviour: the page with no such row is the page as before."""
+        def change(manifest, both, plan):
+            both["needs"] = [need for need in both["needs"] if need.get("for_owner") is not False]
+
+        page = self.get("now", self.folder(change))
+        self.assertNotIn(HEADING, page)
+        self.assertIn('aria-label="4 waiting">4<', page)
 
 
 class VariantsOfWork(Variants):

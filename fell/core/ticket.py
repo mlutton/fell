@@ -7,6 +7,8 @@ from fell.core.shapes import DIGITS, KIND_TICKET, parse_time, shape_problems
 from fell.core.source import GOOD_EXITS
 
 UNREAD = "unread"
+# The work read lists the ticket only in rows that do not wait on the owner.
+NOT_WAITING = "not waiting"
 KEPT_TICKETS = 50
 
 
@@ -63,6 +65,8 @@ def ticket_joins(number, plan_feed, work_feed, now_view):
     """Plan sections and direct work needs for a ticket, in screen order.
 
     UNREAD means the feed has no usable read. None means the usable read has no matching row.
+    For the waits, NOT_WAITING means Now's `others` has a row of the ticket and its `items` has
+    none, pull request rows included.
     Work wait ordering and ages come from Now; PR needs carry a PR number.
     """
     plan = UNREAD
@@ -75,6 +79,9 @@ def ticket_joins(number, plan_feed, work_feed, now_view):
             for item in now_view["items"]
             if item["ticket_number"] == number and item["kind"] not in PR_SECTIONS
         ] or None
+        counted = any(item["ticket_number"] == number for item in now_view["items"])
+        if not counted and any(item["ticket_number"] == number for item in now_view.get("others", [])):
+            waits = NOT_WAITING
     return plan, waits
 
 
@@ -127,6 +134,8 @@ def _join_words(rows, label):
         return f"{label} not read"
     if rows is None:
         return f"not in the {label} read"
+    if rows == NOT_WAITING:
+        return "listed on Now, not waiting on you"
     return None
 
 
@@ -134,7 +143,7 @@ def ticket_view(read, last_good, plan_row, need_row, now, *, number=None):
     """The page for a read attempt at `now`, with the cached good read if the attempt fails.
 
     `number` is the requested number when there is one. The joined rows are lists, UNREAD or
-    None. A `read` of None means the request was refused. `good_read` is the (read_at, value)
+    None, and the work rows may be NOT_WAITING. A `read` of None means the request was refused. `good_read` is the (read_at, value)
     of a successful attempt, for the shell to keep.
     """
     problem = ticket_read_problem(read, number, now)

@@ -33,6 +33,23 @@ class ShapeProblems(unittest.TestCase):
         self.assertTrue(holds(problems, "needs[0].since", "missing key"), problems)
         self.assertTrue(holds(problems, "running.codex", "missing key", "int"), problems)
 
+    def test_for_owner_may_be_absent_and_is_a_bool_when_present(self):
+        value = fx.both()
+        del value["needs"][-1]["for_owner"]
+        for good in (True, False, "absent"):
+            with self.subTest(good=good):
+                if good != "absent":
+                    value["needs"][0]["for_owner"] = good
+                else:
+                    value["needs"][0].pop("for_owner", None)
+                self.assertEqual(shape_problems("work-status-both", value), [])
+        for wrong, found in (("false", "str"), (1, "int"), (None, "null")):
+            with self.subTest(wrong=wrong):
+                value["needs"][0]["for_owner"] = wrong
+                problems = shape_problems("work-status-both", value)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertTrue(holds(problems, "needs[0].for_owner", "wanted bool", f"got {found}"), problems)
+
     def test_shape_problems_names_an_extra_key(self):
         value = fx.plan()
         value["period"]["goals"][0]["colour"] = "red"

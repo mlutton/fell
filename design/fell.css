@@ -73,6 +73,13 @@
 .fell .what h2 a:hover{text-decoration:underline}
 .links{display:flex;align-items:center;flex-wrap:wrap;gap:2px 16px;margin-top:4px;font-size:14px;color:var(--ink-2)}
 .do{display:flex;flex-direction:column;align-items:stretch;justify-content:center;gap:8px}
+/* listed on Now and not counted: no age column, no wait bar, no gold */
+.others{margin-top:40px}
+.others>h2{padding-bottom:8px}
+.others>ul{border-top:1px solid var(--thread)}
+.others li{padding:13px 0 14px;border-bottom:1px solid var(--line)}
+.fell .others h3 a{color:var(--ink);text-decoration:none}
+.fell .others h3 a:hover{text-decoration:underline}
 
 /* a field a screen needs that the data does not hold yet: open warp, nothing woven */
 .slot{display:block;padding:9px 12px;font-size:14px;color:var(--ink-2);border:1px dashed var(--thread);border-radius:var(--r)}

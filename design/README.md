@@ -10,13 +10,18 @@ The design settles the layout, the navigation and the look. It does not settle t
 |---|---|
 | `fell.css` | the whole look: colours, type, spacing and every component, light and dark, desk and phone |
 | `screens/style.html` | the style sheet to look at: each colour with its one meaning, the type sizes, the spacing, each component with its class names |
-| `screens/now*.html` | what needs the owner: with items, empty, stale read, failed read, empty then a failed read, no read yet, and every kind of item |
+| `screens/now*.html` | what needs the owner: with items, empty, stale read, failed read, empty then a failed read, no read yet, and every kind of item. Each has the link to the Answer log and Recheck now; each with items also has "Listed, not waiting on you" |
+| `screens/now-recheck*.html` | Now after a press of Recheck now: items dropped off, nothing dropped off, read in part, read failed |
+| `screens/now-empty-listed*.html` | nothing waiting, with a row still listed under "Listed, not waiting on you" |
+| `screens/answers*.html` | the Answer log: with lines, no lines, failed read |
 | `screens/work*.html` | work in progress by lane: full, empty, stale, failed |
 | `screens/ticket*.html` | one ticket and the answer box: full, nothing written yet, stale, failed, answer posted, answer not posted |
 | `screens/plan.html`, `spend.html`, `sessions.html` | the next three areas, far enough to fix the navigation |
 | `screens/*-dark.html`, `*-phone.html`, `*-phone-dark.html` | the same screens in dark and at phone width |
 
-Decisions and History have a place in the navigation and no screen.
+Decisions and History have a place in the navigation and no screen. The Answer log is the reverse: it has a screen and no place in the navigation, and is reached from the link at the top of Now.
+
+The Answer log is read each time it is opened, so it has no stale state and no "no read yet" state.
 
 ## What a build keeps
 
@@ -32,7 +37,8 @@ Decisions and History have a place in the navigation and no screen.
 
 Everything shown comes from the files in `sample/`, or is more of the same made-up kind:
 
-- The stale and failed screens for Now, Work and Ticket use later times and failed attempts that `sample/reads.json` does not hold.
+- The stale and failed screens for Now, Work and Ticket use later times and failed attempts that `sample/reads.json` does not hold. So do the `now-recheck*.html` screens, which are set at 12:02.
+- After the recheck, ticket 5017 moves to "Listed, not waiting on you" and ticket 5021 drops off. Both changes are made up, and so is ticket 5023 in `now-empty-listed*.html`.
 - `now-every-kind.html` adds two items the sample does not hold: a session gone quiet, and a wait that ended with no answer.
 - The text in the answer box is made up.
 
@@ -54,3 +60,7 @@ A dashed box or a word in brackets stands where each belongs. The Ticket mock-up
 - A read can be good but partial: one repository is not read, and the read line says so. The mock-ups still say "Nothing needs you" then, though an item in that repository would be missed.
 - In the sample, pull request 5041 waits to be merged from 09:10 but was opened at 10:10.
 - The mock-ups load the Manrope typeface from Google Fonts. The app does not: it serves the font file itself from `fonts/` (stored as base64 text, `manrope.woff2.b64`, with its `OFL.txt` licence), so that a page asks nothing of another site.
+- The Answer log is drawn as built, and differs from the other screens in three ways. It shows whole time stamps (`2031-03-05T12:00:00Z`) where they show `12:00` or `4 Mar, 16:30`. It shows a comment's whole address where they show a short link. When its read fails, the band does not say when.
+- A missing answer log file is shown as a log with no lines, not as a failed read.
+- Nothing on the screen changes while a recheck runs, though it can take a minute. The mock-ups show only what comes after.
+- The built pages differ from the mock-ups in these ways: a row on Now has no button or command, and gives its time as `2031-03-04 16:30 UTC`; the navigation holds only Now and Work; every page ends with a line on the Home checkout; and a good but partial read with no items says "Nothing is listed as needing you."

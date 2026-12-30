@@ -19,7 +19,7 @@ from pathlib import Path
 from unittest import mock
 from urllib.parse import urlencode
 
-from fell.core.environment import git_environment
+from fell.core import environment
 from fell.core.screens import time_text
 from fell.shell import app as shell_app
 from fell.shell.app import ReadGate, main
@@ -194,8 +194,8 @@ class RecheckOverTheRealServer(unittest.TestCase):
             with socket.socket() as probe:
                 probe.bind(("127.0.0.1", 0))
                 self.port = probe.getsockname()[1]
-        env = {name: value for name, value in git_environment(os.environ, os.devnull).items()
-               if not name.startswith("FELL_")}
+        env = environment.git_environment(os.environ, os.devnull)
+        env = {name: value for name, value in env.items() if not name.startswith("FELL_")}
         env.update(FELL_SOURCE="sample", FELL_SAMPLE_DIR=str(self.folder), FELL_PORT=str(self.port))
         self.server = subprocess.Popen(
             [sys.executable, "-B", "-m", "fell.shell.app", "serve"], cwd=ROOT, env=env,

@@ -30,15 +30,18 @@ class Admitted(unittest.TestCase):
                     self.assertIs(local(host, remote), True)
 
     def test_row_2_not_forwarded_any_other_host_is_refused(self):
+        """Pins a refusal the old code gave too."""
         for remote in (None, HOST):
             for host in (None, "", "evil.example", HOST, "fell.example", "localhost", f"localhost:{PORT + 1}"):
                 with self.subTest(remote=remote, host=host):
                     self.assertIs(local(host, remote), False)
 
     def test_row_3_one_header_present_and_empty_on_a_loopback_host_is_refused(self):
+        """Pins a refusal the old code gave too."""
         self.one_header("")
 
     def test_row_4_one_header_with_a_value_on_a_loopback_host_is_refused(self):
+        """Pins a refusal the old code gave too."""
         self.one_header(FOR)
 
     def one_header(self, value):
@@ -50,6 +53,7 @@ class Admitted(unittest.TestCase):
                     self.assertIs(admitted(LOOPBACK[1], PORT, remote, *headers), False)
 
     def test_row_5_remote_off_refuses_every_forwarded_request(self):
+        """Pins a refusal the old code gave too."""
         for host in (HOST, LOOPBACK[0], LOOPBACK[1]):
             with self.subTest(host=host):
                 self.assertIs(forwarded(host=host, remote=None), False)
@@ -64,6 +68,7 @@ class Admitted(unittest.TestCase):
                         )
 
     def test_row_7_any_other_host_is_refused(self):
+        """Pins a refusal the old code gave too."""
         for host in (
             None, "", *LOOPBACK, f"evil.example:{PORT}", f"fell.example.evil.example:{PORT}", "fell.example",
             f"fell.example:{PORT + 1}", f"fell.example.:{PORT}", f"{HOST}.", f"fell:{PORT}", "fell",
@@ -72,16 +77,19 @@ class Admitted(unittest.TestCase):
                 self.assertIs(forwarded(host=host), False)
 
     def test_row_8_for_must_be_present_not_empty_and_hold_no_comma(self):
+        """Pins a refusal the old code gave too."""
         for forwarded_for in (None, "", ",", f"{FOR},{FOR}", f"{FOR}, 192.0.2.9", f"{FOR},"):
             with self.subTest(forwarded_for=forwarded_for):
                 self.assertIs(forwarded(forwarded_for=forwarded_for), False)
 
     def test_row_9_any_proto_header_is_refused(self):
+        """Pins a refusal the old code gave too."""
         for proto in ("", "http", "https"):
             with self.subTest(proto=proto):
                 self.assertIs(forwarded(forwarded_proto=proto), False)
 
     def test_row_10_a_funnel_header_is_refused_empty_or_not(self):
+        """Pins a refusal the old code gave too."""
         for funnel in ("", "?1"):
             with self.subTest(funnel=funnel):
                 self.assertIs(forwarded(funnel=funnel), False)

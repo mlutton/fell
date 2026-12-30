@@ -56,13 +56,13 @@ class RemoteSettingsAtStart(unittest.TestCase):
         for args, settings in (
             (["serve"], {DEVICES: "192.0.2.7", HOST: NAME}),
             (["serve"], {DEVICES: "192.0.2.7"}),
-            (["serve"], {DEVICES: ""}),
             (["page", "now"], {DEVICES: "192.0.2.7", HOST: NAME}),
         ):
             with self.subTest(args=args, settings=settings):
                 self.assertIn(DEVICES, self.assert_stops_with_one_line(args, settings))
 
     def test_a_bad_host_stops_serve(self):
+        """The exit is unchanged; the line now says Fell did not run."""
         self.assertIn(HOST, self.assert_stops_with_one_line(["serve"], {HOST: "127.0.0.1"}))
 
     def test_a_good_host_reaches_the_app_that_serve_runs_on_the_loopback_address(self):

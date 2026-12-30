@@ -96,6 +96,7 @@ class Harness(unittest.TestCase):
 
 class Refused(Harness):
     def test_every_refused_request_gets_nothing_and_reads_and_runs_nothing(self):
+        """Pins refusals."""
         client = self.client()
         # A token and cookie that would post, so that a request let through would reach the runner.
         token, cookie, _ = self.page(client, headers())

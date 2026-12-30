@@ -14,7 +14,7 @@ from pathlib import Path
 from fell.core.picture import current_picture
 from fell.core.screens import age_text, checkout_line, now_view, time_text, work_view
 from fell.core.shapes import parse_time
-from fell.core.ticket import ticket_joins
+from fell.core.ticket import ticket_joins, ticket_view
 
 SAMPLE = Path(__file__).resolve().parents[2] / "sample"
 
@@ -682,7 +682,10 @@ class RowsNotForTheOwner(unittest.TestCase):
         self.assertEqual(view["mode"], "shown")
         self.assertEqual([r["waits"] for r in view["lanes"][0]["rows"]], [[]])
         self.assertEqual([r["waits"] for r in view["loose"]], [[]])
-        _, waits = ticket_joins(5, {"good": None}, row, now_view(row, NOW))
+        plan_rows, waits = ticket_joins(5, {"good": None}, row, now_view(row, NOW))
+        page = ticket_view(None, None, plan_rows, waits, NOW, number=5)
+        self.assertEqual((page["work_words"], page["waits"]), ("listed on Now, not waiting on you", []))
+        _, waits = ticket_joins(9, {"good": None}, row, now_view(row, NOW))
         self.assertIsNone(waits)
         row = self.row([listed("release", 5, "2031-03-05T08:00:00Z")])
         _, waits = ticket_joins(5, {"good": None}, row, now_view(row, NOW))

@@ -301,6 +301,7 @@ class RowsNotForTheOwner(Variants):
         self.assertLess(page.index("Nothing needed you at"), page.index(HEADING))
 
     def test_no_false_row_leaves_the_heading_out(self):
+        """Pins unchanged behaviour: the page with no such row is the page as before."""
         def change(manifest, both, plan):
             both["needs"] = [need for need in both["needs"] if need.get("for_owner") is not False]
 

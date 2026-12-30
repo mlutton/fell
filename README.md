@@ -35,9 +35,13 @@ then open `http://localhost:8420/now`. `FELL_SOURCE` is `sample` (the folder `sa
 
 Now counts the rows that wait on you. A row the work read marks `for_owner` false is not counted; Now lists it under "Listed, not waiting on you".
 
+**Recheck now** on the Now page reads again without waiting for the 3 minutes: in Home mode it runs `scripts/work-status` and `scripts/plan-view` as the poller does, and in sample mode it loads the sample folder again. It only reads and writes nothing. The page then says when it checked and names the counted items that no longer wait on you since the page you pressed from. It names none after a failed, stale or partial read. A check can take a minute or more; a press less than 10 seconds after an earlier press's read began uses that read.
+
+The button is a `POST` to `/now/recheck`, admitted by the same `Host` checks as other requests. It has no token or cookie. It starts a read only for one `Origin` equal to `http://` and the request's `Host`, with `Sec-Fetch-Site` absent or `same-origin`; anything else gets 403. A program on the machine that runs Fell, or on a device the access rule admits, can send those headers and start a read.
+
 Open a ticket from Now or Work, or go to `/ticket/<number>` for its question, state, newest comment and scope. `python3 -m fell.shell.app page ticket <number>` prints the same page. The sample reads the ticket file on request. With `FELL_SOURCE=home`, Fell runs `scripts/ticket-view <number>` in `FELL_HOME_CHECKOUT` for a Ticket `GET` or `HEAD`, the page printed at the command line, and the Ticket page shown after an answer POST. A request with `Sec-Fetch-Site` must send exactly one value of `same-origin` or `none` to read the ticket. If Fell refuses the read, follow the link on the Ticket page to read it.
 
-Posting a Ticket answer is the only write. In Home mode it runs the checkout’s answer command under `scripts/` and posts under your name. Sample mode shows what it would run. If Fell cannot confirm a post, check the ticket on GitHub before trying again.
+Posting a Ticket answer is the only write; Recheck now only reads. In Home mode it runs the checkout’s answer command under `scripts/` and posts under your name. Sample mode shows what it would run. If Fell cannot confirm a post, check the ticket on GitHub before trying again.
 
 Stop Fell with Ctrl-C (SIGINT), SIGTERM, or by closing the terminal (SIGHUP); a signal that was ignored when Fell started stays ignored. A running ticket read is killed at once. A running answer is waited for, up to its limit of 300 seconds, and Fell says on standard error how it ended; meanwhile it accepts no new connection. A second Ctrl-C or SIGTERM kills the answer command, which may already have posted: check the ticket on GitHub. A second SIGHUP changes nothing.
 

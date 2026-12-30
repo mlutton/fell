@@ -25,12 +25,17 @@ answer POST that re-renders the Ticket page, or `page ticket <number>`. Each rea
 60 seconds. A request with Sec-Fetch-Site must send exactly one value of `same-origin` or `none`
 to read the ticket. `HEAD` starts the read as `GET` does, so "a Ticket GET" here means `GET` or `HEAD`.
 Posting a Ticket answer runs the answer command in Home mode. The sample
-feeds are read once at start, and the sample's own `now` is the clock. Sample tickets and the
+feeds are read at start, and the sample's own `now` is the clock. Sample tickets and the
 answer log are read on request.
+
+`POST /now/recheck`, the Recheck now button, reads the feeds again and renders Now with what dropped
+off. `fell.core.recheck` decides whether a request may start a read and whether one is needed. It
+shares one `ReadGate` with the poller, so there is one read at a time. It runs the poller's read-only
+commands and writes nothing. It has no token or cookie: it needs the page's own `Origin`.
 
 SIGINT, SIGTERM and SIGHUP stop `serve` and `page`, unless the signal was ignored when Fell started.
 A running ticket read is killed at once, with its process group, and no ticket read or answer command
-starts after a stop begins (the poller's read-only commands are not covered). A running answer is
+starts after a stop begins (the poller's and a recheck's read-only commands are not covered). A running answer is
 waited for, under its own limit, while no new connection is accepted;
 standard error says that Fell is waiting and how each answer ended. A SIGINT or SIGTERM after the first
 stop kills the answer's group; a SIGHUP after it changes nothing. SIGKILL and SIGQUIT are not handled.
@@ -67,6 +72,7 @@ from fell.core.answer import (
 )
 from fell.core.answerlog import answer_log_view, log_folder
 from fell.core.picture import POLL_SECONDS, current_picture, remember
+from fell.core.recheck import needs_read, recheck_allowed, recheck_result, seen_rows
 from fell.core.screens import checkout_line, now_view, time_text, work_view
 from fell.core.shapes import KIND_BOTH, KIND_PLAN, SAMPLE_KINDS, parse_time
 from fell.core.source import HOME_READS, SOURCE_HOME, SOURCE_SAMPLE, sample_folder, source_of
@@ -82,6 +88,8 @@ DESIGN = Path(__file__).resolve().parents[2] / "design"
 HOST = "127.0.0.1"
 DEFAULT_PORT = 8420
 ANSWER_BODY_BYTES = 130000
+RECHECK_PATH = "/now/recheck"
+RECHECK_REFUSED = "The request did not come from this page. Open Now in Fell and press the button there."
 TICKET_RUN_SECONDS = 60
 TOKEN_CAP = 200
 TOKEN_RANDOM_BYTES = 24
@@ -125,6 +133,29 @@ class Kept:
             self._reads, self._checkout = list(reads), checkout
 
 
+class ReadGate:
+    """One read at a time, shared by the poller and the button. `read` takes no argument and returns whether
+    it kept a new read; `clock` gives seconds that never go back."""
+
+    def __init__(self, read, clock):
+        self._read, self._clock = read, clock
+        self._lock = threading.Lock()
+        self._started = None
+        self._by_press = False
+        self._kept = False
+
+    def read(self, *, by_press):
+        """Read when `needs_read` says so, and return whether the read that answers this call kept a new
+        one. The time of asking is noted before the lock is taken, and the start before the read, so a
+        read that raises counts as one that failed."""
+        asked = self._clock()
+        with self._lock:
+            if needs_read(self._started, self._by_press, asked):
+                self._started, self._by_press, self._kept = self._clock(), by_press, False
+                self._kept = self._read()
+            return self._kept
+
+
 def run_home_in(checkout):
     """The `run_home` of the home source: runs the command's first word as `<checkout>/scripts/<word>`
     with the rest of its argv, in the checkout, with the caller's own environment (the Home scripts
@@ -142,13 +173,14 @@ def run_home_in(checkout):
 def poll_once(env, run_home, read_checkout, kept, now):
     """One poll: read every Home command, stamped with `now`, and keep what `remember` carries.
     A refused setting or an unreadable source is a failed poll: nothing is kept and the next poll
-    runs."""
+    runs. Returns whether the read was kept."""
     try:
         fresh = read_all(env, run_home, time_text(now))
     except (SourceRefused, Unreadable):
-        return
+        return False
     reads, _ = kept.snapshot()
     kept.update(remember(reads, fresh, now), read_checkout())
+    return True
 
 
 def poll_loop(poll, wait):
@@ -179,12 +211,14 @@ def screens(kept, now):
     return now_screen, work_screen, checkout_line(commit, behind), picture
 
 
-def render_screen(name, kept, now, *, answers_notice=None):
-    """The HTML of the screen `name` (`now` or `work`); needs an application context."""
+def render_screen(name, kept, now, *, answers_notice=None, can_recheck=False, rechecked=None):
+    """The HTML of the screen `name` (`now` or `work`); needs an application context. `rechecked` is
+    `(success, rows seen)` for the page after a press: its result line comes from the view shown."""
     now_screen, work_screen, line, _ = screens(kept, now)
     view = now_screen if name == "now" else work_screen
+    result = None if rechecked is None else recheck_result(rechecked[0], now_screen, rechecked[1])
     return render_template(f"{name}.html", page=name, view=view, nav_count=now_screen["count"], checkout=line,
-                           answers_notice=answers_notice)
+                           answers_notice=answers_notice, can_recheck=can_recheck, result=result)
 
 
 def _unread_ticket(number):
@@ -206,9 +240,10 @@ def _host_as_sent():
 
 
 def create_app(port, kept, clock, design=DESIGN, *, read_ticket=_unread_ticket,
-               source=SOURCE_SAMPLE, run_answer=None, read_log=_missing_log, remote=None):
+               source=SOURCE_SAMPLE, run_answer=None, read_log=_missing_log, remote=None, recheck=None):
     """The Flask app for `port` with a clock in whole seconds and readers for tickets and the log.
-    `remote` is `None` or the host from `remote_of`."""
+    `remote` is `None` or the host from `remote_of`. `recheck` is `None`, for no button, or a callable
+    with no argument that reads the feeds again and returns whether the read was kept."""
     app = Flask(__name__, static_folder=None)
     app.jinja_env.filters["safe_link"] = safe_url
     app.jinja_env.filters["ticket_number"] = ticket_number
@@ -227,7 +262,9 @@ def create_app(port, kept, clock, design=DESIGN, *, read_ticket=_unread_ticket,
         # `request.host` falls back to the bind address when the header is missing.
         if not admits(request.headers.get("Host")):
             return Response("", status=403)
-        if request.endpoint in ("ticket_page", "ticket_answer") and not admits(_host_as_sent()):
+        # The path too: a method the recheck route does not take has no endpoint.
+        sends_as_sent = request.endpoint in ("ticket_page", "ticket_answer") or request.path == RECHECK_PATH
+        if sends_as_sent and not admits(_host_as_sent()):
             return Response("", status=403)
         return None
 
@@ -247,11 +284,43 @@ def create_app(port, kept, clock, design=DESIGN, *, read_ticket=_unread_ticket,
     def root():
         return redirect("/now")
 
-    @app.get("/now")
-    def now_page():
+    def render_now(rechecked=None):
         now = clock()
         view = answer_log_view(read_log(), request.cookies.get(ANSWERS_SEEN_COOKIE), now)
-        return render_screen("now", kept, now, answers_notice=view["notice"])
+        return render_screen("now", kept, now, answers_notice=view["notice"], can_recheck=recheck is not None,
+                             rechecked=rechecked)
+
+    @app.get("/now")
+    def now_page():
+        return render_now()
+
+    def now_recheck():
+        if request.mimetype != "application/x-www-form-urlencoded":
+            abort(415)
+        request.max_content_length = ANSWER_BODY_BYTES + 1
+        body = request.get_data()
+        if len(body) > ANSWER_BODY_BYTES:
+            abort(413)
+        if not recheck_allowed(_header_values("Origin"), _header_values("Sec-Fetch-Site"), _host_as_sent()):
+            return Response(RECHECK_REFUSED + "\n", status=403, mimetype="text/plain")
+        try:
+            body.decode("utf-8")
+        except UnicodeDecodeError:
+            abort(400)
+        rows = seen_rows(request.form.getlist("seen"), request.form.getlist("seen_title"))
+        if rows is None:
+            abort(400)
+        try:
+            success = recheck()
+        except Exception:
+            app.logger.exception("the recheck's read failed")
+            success = False
+        response = Response(render_now((success, rows)), mimetype="text/html")
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    if recheck is not None:
+        app.add_url_rule(RECHECK_PATH, view_func=now_recheck, methods=["POST"], merge_slashes=False)
 
     @app.get("/work")
     def work_page():
@@ -479,8 +548,13 @@ def _run_command_line(argv, env, out, err, run, source, port, remote, checkout, 
         run_answer = run_answer_in(checkout, ANSWER_RUN_SECONDS, stops)
         read_ticket = run_ticket_in(checkout, TICKET_RUN_SECONDS, stops)
 
+        def read_home():
+            return poll_once(env, run_home, lambda: checkout_state(checkout), kept, whole_seconds())
+
+        gate = ReadGate(read_home, time.monotonic)
+
         def poll():
-            poll_once(env, run_home, lambda: checkout_state(checkout), kept, whole_seconds())
+            gate.read(by_press=False)
 
         clock = whole_seconds
     else:
@@ -495,9 +569,15 @@ def _run_command_line(argv, env, out, err, run, source, port, remote, checkout, 
         def clock():
             return sample_now
 
+        def read_sample():
+            return poll_once(env, run_command, lambda: (None, None), kept, sample_now)
+
+        gate = ReadGate(read_sample, time.monotonic)
+
     folder = log_folder(env, source)
     app = create_app(port, kept, clock, read_ticket=read_ticket, source=source, run_answer=run_answer,
-                     read_log=lambda: read_answer_log(folder), remote=remote)
+                     read_log=lambda: read_answer_log(folder), remote=remote,
+                     recheck=lambda: gate.read(by_press=True))
     if argv[0] == "page":
         if poll is not None:
             poll()

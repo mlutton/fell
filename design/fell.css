@@ -73,6 +73,9 @@
 .fell .what h2 a:hover{text-decoration:underline}
 .links{display:flex;align-items:center;flex-wrap:wrap;gap:2px 16px;margin-top:4px;font-size:14px;color:var(--ink-2)}
 .do{display:flex;flex-direction:column;align-items:stretch;justify-content:center;gap:8px}
+/* the Recheck now button and what it found */
+.result{margin-top:12px;overflow-wrap:anywhere}
+.recheck{margin:12px 0 22px}
 /* listed on Now and not counted: no age column, no wait bar, no gold */
 .others{margin-top:40px}
 .others>h2{padding-bottom:8px}

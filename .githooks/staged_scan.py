@@ -142,8 +142,8 @@ def pixel_png(data):
     if not packed:
         return None, "no IDAT chunk"
     width, height = size
-    line = 1 + 3 * width
-    expected = height * line
+    line_length = 1 + 3 * width  # the filter type byte, then three bytes a pixel
+    expected = height * line_length
     unpacker = zlib.decompressobj()
     try:
         raw = unpacker.decompress(b"".join(packed), expected + 1)
@@ -157,7 +157,7 @@ def pixel_png(data):
         return None, "bytes after the zlib stream"
     if len(raw) != expected:
         return None, "pixel data of the wrong length"
-    if max(raw[::line]) > 4:
+    if max(raw[::line_length]) > 4:
         return None, "a scanline filter type above 4"
     return size, ""
 

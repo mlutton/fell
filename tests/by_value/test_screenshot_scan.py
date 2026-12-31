@@ -32,7 +32,16 @@ SCREENSHOT = {
     "D": (NO, NO, NO, NO, LET),
     "U": (NO, NO, NO, NO, NO),
 }
-ANY_OTHER = {status: tuple(SCAN if a == PIXELS else a for a in row) for status, row in SCREENSHOT.items()}
+#             file  exec  link  gitlink none
+ANY_OTHER = {
+    "A": (SCAN, SCAN, SCAN, NO, NO),
+    "C75": (SCAN, SCAN, SCAN, NO, NO),
+    "M": (SCAN, SCAN, SCAN, NO, NO),
+    "R100": (SCAN, SCAN, SCAN, NO, NO),
+    "T": (SCAN, SCAN, SCAN, NO, NO),
+    "D": (NO, NO, NO, NO, LET),
+    "U": (NO, NO, NO, NO, NO),
+}
 SCREENSHOT_PATHS = (b"docs/screenshots/now.png", b"docs/screenshots/a b.png")
 OTHER_PATHS = (
     b"now.png",

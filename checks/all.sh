@@ -4,6 +4,7 @@
 # exits 3); run it from anywhere.
 #
 # Stages, in order, stopping at the first that fails:
+#   lint     checks/check_lint.py with Ruff, once per invocation
 #   imports  tests/by_value/test_every_import_resolves.py alone: every module under fell/
 #            imports, and every import written inside a function resolves
 #   core     tests/by_value/test_the_core_has_no_effects.py alone (the shared check; fell's data
@@ -24,7 +25,7 @@
 # else what `uv python find` finds installed (nothing is downloaded). Every one is looked for
 # before the first stage; one that is missing ends the check with exit 2, never a skip.
 #
-# Fell has one dependency, Flask, pinned with hashes in checks/requirements.txt. Without
+# Flask is pinned with hashes in checks/requirements.txt. Without
 # FELL_CHECK_ONE_PYTHON the check needs uv: it makes one virtual environment for $PYTHON (the
 # first pass) and one for each other listed version, in a temporary folder that is removed on exit,
 # and installs the file into each with `uv pip install --require-hashes --compile-bytecode`, before
@@ -37,7 +38,7 @@
 # and whose version must be in the file; when the file lists another version, a line says it was not run.
 #
 # Needs every listed Python (PYTHON overrides python3 for the first pass), sh and coreutils, and
-# uv (except with FELL_CHECK_ONE_PYTHON=1).
+# uv (except with FELL_CHECK_ONE_PYTHON=1). Lint needs git and Ruff 0.14.10 (via RUFF or PATH).
 #
 # A test stage that ran no tests (no "Ran N tests" line, or N of 0) fails. Python's unittest
 # exits 5 after running nothing; this line does not rest on that.
@@ -49,7 +50,7 @@
 #   1  a stage failed (the last line names it)
 #   2  the check could not run (a limit cannot be set, Python is under 3.14, no timeout, no uv, no
 #      version list, a listed Python is missing, Flask could not be installed, or in one-version
-#      mode $PYTHON is not listed or has no Flask); one line says why
+#      mode $PYTHON is not listed or has no Flask, or lint could not run); one line says why
 #   3  an argument was given
 
 BUDGET_SECONDS=300
@@ -196,6 +197,21 @@ stage() {
     fi
     exit 1
 }
+
+(
+    ulimit -f "$FILE_BLOCKS" && ulimit -v "$ADDRESS_KB" || exit 125
+    exec timeout "$BUDGET_SECONDS" "$PYTHON" -B checks/check_lint.py
+) >"$output" 2>&1
+case $? in
+    0) echo "lint: passed" ;;
+    2) IFS= read -r reason < "$output"
+       printf 'check: could not run: lint: %s\n' "${reason#ruff: could not run: }" >&2
+       exit 2 ;;
+    *) echo "lint: failed"
+       cat "$output" >&2
+       echo "check: failed: lint"
+       exit 1 ;;
+esac
 
 stage imports -m unittest discover -s tests/by_value -p test_every_import_resolves.py
 stage core -m unittest discover -s tests/by_value -p test_the_core_has_no_effects.py

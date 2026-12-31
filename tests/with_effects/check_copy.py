@@ -1,6 +1,6 @@
 """What the three `test_the_check_command*.py` files share: a copy of the repository in a
-temporary folder, on which `checks/all.sh` is run. The copy holds only the package, the tests and
-the script, so it is small. Without the one-version flag the script makes an environment with `uv`
+temporary Git work tree, on which `checks/all.sh` is run. The copy holds only the package, the tests,
+the check scripts and the Ruff settings, so it is small. Without the one-version flag the script makes an environment with `uv`
 and installs Flask into it; those tests put a `uv` stand-in on `PATH` that makes the environment
 from the interpreter it is given and records what it was asked, because a real `uv venv` on a
 shell-script stand-in builds from the real interpreter. It holds no test case."""
@@ -12,6 +12,8 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+
+from fell.core import environment
 
 ROOT = Path(__file__).resolve().parents[2]
 MINE = "%d.%d" % sys.version_info[:2]
@@ -56,6 +58,11 @@ class CheckCopy(unittest.TestCase):
         ignore = shutil.ignore_patterns("__pycache__")
         for name in ("fell", "tests", "checks"):
             shutil.copytree(ROOT / name, self.copy / name, ignore=ignore)
+        shutil.copyfile(ROOT / "ruff-shared.toml", self.copy / "ruff-shared.toml")
+        subprocess.run(
+            ["git", "init", "--quiet"], cwd=self.copy, check=True,
+            env=environment.git_environment(os.environ, os.devnull),
+        )
         # The copy must not hold these files: a stage that ran the whole suite there would run them again.
         for name in ("test_the_check_command.py", "test_the_check_command_time_rules.py",
                      "test_the_check_command_layout_and_hook.py"):
@@ -78,7 +85,10 @@ class CheckCopy(unittest.TestCase):
         if not one_python:
             path = self.uv_folder + os.pathsep + path
         env = {"PATH": path, "PYTHON": python or sys.executable, "TMPDIR": str(self.scratch),
-               "UV_STAND_IN_LOG": str(self.uv_log), **(extra or {})}
+               "UV_STAND_IN_LOG": str(self.uv_log)}
+        if "RUFF" in os.environ:
+            env["RUFF"] = os.environ["RUFF"]
+        env.update(extra or {})
         if one_python:
             env["FELL_CHECK_ONE_PYTHON"] = "1"
         return subprocess.run(
@@ -97,10 +107,12 @@ class CheckCopy(unittest.TestCase):
             shutil.rmtree(folder)
             folder.mkdir()
         (self.copy / "tests" / "with_effects" / "test_effects_placeholder.py").write_text(
+            '"""A passing effects test."""\n\n'
             "import unittest\n\n\nclass T(unittest.TestCase):\n    def test_it(self):\n        pass\n"
         )
         for name in ("test_every_import_resolves.py", "test_the_core_has_no_effects.py"):
             (tests / name).write_text(
+                '"""A stand-in for a by-value check."""\n\n'
                 "import os, unittest\n\n\nclass T(unittest.TestCase):\n"
                 f"    def test_it(self):\n        {body}\n"
             )
@@ -120,7 +132,7 @@ class CheckCopy(unittest.TestCase):
 
     def add(self, folder, name, source):
         """Write one test file into the copy's `tests/<folder>/`."""
-        (self.copy / "tests" / folder / name).write_text(source)
+        (self.copy / "tests" / folder / name).write_text('"""A check-command test fixture."""\n\n' + source)
 
     def case(self, body, imports="", setup=""):
         """A test file with one test whose body is `body`."""

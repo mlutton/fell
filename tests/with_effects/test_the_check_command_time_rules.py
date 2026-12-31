@@ -12,7 +12,7 @@ from check_copy import CheckCopy
 class CheckCommandTimeRules(CheckCopy):
     def test_a_stage_that_runs_no_tests_still_fails_by_name(self):
         tests = self.copy / "tests" / "by_value"
-        (tests / "test_every_import_resolves.py").write_text("")
+        (tests / "test_every_import_resolves.py").write_text('"""A module with no tests."""\n')
         done = self.run_check()
         self.assertEqual(done.returncode, 1, done.stdout)
         self.assertIn("imports: failed", done.stdout)

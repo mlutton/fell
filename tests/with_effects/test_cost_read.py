@@ -41,8 +41,16 @@ class HomeCostRead(unittest.TestCase):
                 encoding="utf-8",
             )
             script.chmod(0o700)
-        for name in ("work-status-both", "work-status-cost", "plan-view", "ticket-5011"):
+        for name in ("work-status-both", "plan-view", "ticket-5011"):
             (self.checkout / (name + ".json")).write_bytes((ROOT / "sample" / (name + ".json")).read_bytes())
+        # Written here, not copied from the sample, so that a tree without the cost view fails by assertion.
+        cost = {
+            "version": 1, "repo": "sample-org/sample-home", "read_at": "2031-03-05T11:30:00Z", "days": 7,
+            "not_read": [], "reads": {"files": 1, "opened": 1, "cache": "rebuilt"},
+            "cost": [{"ticket": 5011, "title": "A seed ticket", "closed": False, "total_weighted": 1560,
+                      "parts": [], "not_counted": [], "codex": []}],
+        }
+        (self.checkout / "work-status-cost.json").write_text(json.dumps(cost), encoding="utf-8")
         self.env = environment.git_environment(os.environ, os.devnull)
         self.env.update(FELL_SOURCE="home", FELL_HOME_CHECKOUT=str(self.checkout),
                         FELL_STATE_DIR=str(self.checkout), FELL_PORT="8420")

@@ -6,7 +6,8 @@
 # copied, modified, renamed or type-changed file or symlink is scanned; a staged submodule, a
 # file it cannot read, a staged object that is not a blob and any status, mode or blob id it has
 # no rule for are refused. The scan refuses binary or non-UTF-8 content, so such a staged file is
-# refused. pre-merge-commit runs this same file, so a merge commit gets both checks.
+# refused. One exception: a .png file directly in docs/screenshots/ is not scanned; it is committed
+# only when it holds pixel data and nothing else (staged_scan.py). pre-merge-commit runs this same file, so a merge commit gets both checks.
 # The scan is the program named by the git config key fell.privateScan, set per clone; with
 # the key unset or not executable the commit is refused.
 # Switch on, once per clone:

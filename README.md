@@ -4,6 +4,14 @@ Early. Nothing is stable.
 
 Fell is a small web app you run on your own machine. It shows what is waiting on you and what work is in progress, and it posts your answers to GitHub tickets.
 
+![The Now page: four things that need you, longest wait first, each with one action](docs/screenshots/now.png)
+*Now, showing sample data: part of the sample is `not read` on purpose.*
+
+![The Ticket page: a question for the owner, the ticket's state, newest comment and scope, and a box for the answer](docs/screenshots/ticket.png)
+*A ticket, showing sample data: its `failed read`, its "Home checkout not read" line and its "sample-org/sample-extras was not read" line are part of the sample.*
+
+How to take them again: [`docs/retaking-screenshots.md`](docs/retaking-screenshots.md).
+
 ## Layout
 
 - `fell/core`: decisions, as pure modules. The shared check `tests/by_value/test_the_core_has_no_effects.py` reads their source and fails on an effect. Its data is `tests/by_value/core_check_data.json`. Time is passed in as a value.
@@ -77,4 +85,4 @@ The values above are examples; the form is `tailscale serve --bg --http=<serve p
 
 ## Commit hooks
 
-Once per clone: `git config core.hooksPath .githooks`, and `git config fell.privateScan <the private-text scan program>`. The hooks refuse a commit whose author or committer is not the clone's GitHub no-reply address, and a commit whose message or staged files fail the scan. `git commit --no-verify` and commits made by rebase or cherry-pick are not covered.
+Once per clone: `git config core.hooksPath .githooks`, and `git config fell.privateScan <the private-text scan program>`. The hooks refuse a commit whose author or committer is not the clone's GitHub no-reply address, and a commit whose message or staged files fail the scan. One kind of file is not given to the scan: a `.png` directly in `docs/screenshots/`. The hook lets it through only when it holds pixel data and nothing else (an 8-bit RGB PNG with the chunks `IHDR`, `IDAT` and `IEND`, at most 4096 pixels a side), and refuses it otherwise. The hook checks the file's form only: no scan reads what a picture shows, so open each one before it is pushed. `git commit --no-verify` and commits made by rebase or cherry-pick are not covered.

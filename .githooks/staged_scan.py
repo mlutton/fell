@@ -7,6 +7,9 @@ Every staged entry is listed (no status filter) and `what_to_do` names what happ
   let through  a deletion: it has no new content
   scan         added, copied, modified, renamed or type-changed, with the mode of a file, an
                executable file or a symlink
+  pixels       as `scan`, but a file or executable file whose new path is directly in
+               docs/screenshots/ and ends `.png`: it is not scanned, and is committed only when
+               `pixel_png` finds pixel data and nothing else. No scan reads what a picture shows.
   refuse       a submodule, and any status, mode or blob id there is no branch for
 An entry to be scanned is still refused when the staged object is not a blob (`why_not_a_blob`).
 Every git call runs with replace refs off, so each reads the objects the commit will hold.
@@ -17,21 +20,30 @@ such as `0:x` as stage 0 of `x`); the name goes only into messages. A staged fil
 cannot be read, and a listing that cannot be understood, are refusals, never a clean commit.
 Exit 0 when nothing is refused and every scanned file passes, 1 otherwise. Standard library only.
 
-`what_to_do`, `why_not_a_blob` and `staged_entries` are plain functions on values; `main` runs git
-and the scan.
+`what_to_do`, `why_not_a_blob`, `staged_entries` and `pixel_png` are plain functions on values;
+`main` runs git and the scan.
 """
 
 import os
+import struct
 import subprocess
 import sys
+import zlib
 from typing import NamedTuple
 
-SCAN, LET_THROUGH, REFUSE = "scan", "let through", "refuse"
+SCAN, LET_THROUGH, REFUSE, PIXELS = "scan", "let through", "refuse", "pixels"
 
 SCANNED_STATUSES = ("A", "C", "M", "R", "T")
 SCANNED_MODES = ("100644", "100755", "120000")  # file, executable file, symlink
 SUBMODULE_MODE = "160000"
 NO_MODE = "000000"
+FILE_MODES = ("100644", "100755")
+SCREENSHOT_FOLDER = b"docs/screenshots/"
+
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+CHUNK_HEAD = struct.Struct(">I4s")  # a chunk's length and type
+WORD = struct.Struct(">I")  # its CRC
+MAX_SIDE = 4096
 
 
 class Entry(NamedTuple):
@@ -45,8 +57,16 @@ class Entry(NamedTuple):
     path: bytes
 
 
+def is_screenshot_path(path):
+    """Whether these path bytes name a `.png` directly in docs/screenshots/, matched as written."""
+    if not path.startswith(SCREENSHOT_FOLDER):
+        return False
+    name = path[len(SCREENSHOT_FOLDER):]
+    return name.endswith(b".png") and b"/" not in name
+
+
 def what_to_do(entry):
-    """(SCAN, LET_THROUGH or REFUSE, why) for one staged entry. The why is empty unless refused."""
+    """(SCAN, PIXELS, LET_THROUGH or REFUSE, why) for one staged entry. The why is empty unless refused."""
     letter, score = entry.status[:1], entry.status[1:]
     no_new_id = not entry.new_id.strip("0")
     unknown = (
@@ -64,7 +84,82 @@ def what_to_do(entry):
         return REFUSE, f"a staged submodule is not scanned, so it is refused (status {entry.status!r}; unstage it)"
     if entry.new_mode not in SCANNED_MODES or no_new_id:
         return unknown
+    if entry.new_mode in FILE_MODES and is_screenshot_path(entry.path):
+        return PIXELS, ""
     return SCAN, ""
+
+
+def pixel_png(data):
+    """((width, height), "") when `data` is a PNG that holds pixel data and nothing else, else
+    (None, why not).
+
+    Pixel data only: the chunks IHDR, IDAT and IEND with right CRCs, nothing after IEND, 8-bit RGB
+    without interlace, each side 1 to MAX_SIDE, and one zlib stream, with nothing after it, that
+    unpacks to the image's scanlines, each with a filter type of 0 to 4."""
+    if not data.startswith(PNG_SIGNATURE):
+        return None, "not a PNG"
+    size = None
+    packed = []
+    at = len(PNG_SIGNATURE)
+    total = len(data)
+    crc32, head, word = zlib.crc32, CHUNK_HEAD.unpack_from, WORD.unpack_from
+    while True:
+        if total - at < 12:  # less than the smallest chunk
+            return None, "a truncated chunk" if total - at else "no IEND chunk"
+        length, kind = head(data, at)
+        end = at + 12 + length
+        if end > total:
+            return None, "a truncated chunk"
+        if crc32(data[at + 4:end - 4]) != word(data, end - 4)[0]:
+            return None, "a wrong CRC"
+        if kind not in (b"IHDR", b"IDAT", b"IEND"):
+            return None, f"a chunk that is not IHDR, IDAT or IEND ({kind!r})"
+        if size is None:
+            if kind != b"IHDR":
+                return None, "IHDR is not the first chunk"
+            if length != 13:
+                return None, "an IHDR chunk that is not 13 bytes"
+            width, height, depth, colour, compression, filtering, interlace = struct.unpack(
+                ">IIBBBBB", data[at + 8:end - 4])
+            if (depth, colour, compression, filtering, interlace) != (8, 2, 0, 0, 0):
+                return None, "not an 8-bit RGB image without interlace"
+            if not (1 <= width <= MAX_SIDE and 1 <= height <= MAX_SIDE):
+                return None, f"a width or height outside 1 to {MAX_SIDE} pixels"
+            size = (width, height)
+        elif kind == b"IHDR":
+            return None, "IHDR is repeated"
+        elif kind == b"IDAT":
+            # Every other chunk that could come between two IDAT chunks is refused above, so
+            # IDAT chunks are consecutive here. A list joined once: adding to bytes is quadratic.
+            packed.append(data[at + 8:end - 4])
+        else:
+            if length:
+                return None, "an IEND chunk that is not empty"
+            if end != len(data):
+                return None, "bytes after IEND"
+            break
+        at = end
+    if not packed:
+        return None, "no IDAT chunk"
+    width, height = size
+    line = 1 + 3 * width
+    expected = height * line
+    unpacker = zlib.decompressobj()
+    try:
+        raw = unpacker.decompress(b"".join(packed), expected + 1)
+    except zlib.error:
+        return None, "a zlib stream that cannot be unpacked"
+    if len(raw) > expected:
+        return None, "pixel data of the wrong length"
+    if not unpacker.eof:
+        return None, "a zlib stream that does not end"
+    if unpacker.unused_data:
+        return None, "bytes after the zlib stream"
+    if len(raw) != expected:
+        return None, "pixel data of the wrong length"
+    if max(raw[::line]) > 4:
+        return None, "a scanline filter type above 4"
+    return size, ""
 
 
 def why_not_a_blob(object_type):
@@ -130,7 +225,7 @@ def main(argv):
         action, why = what_to_do(entry)
         if action == LET_THROUGH:
             continue
-        if action != SCAN:
+        if action not in (SCAN, PIXELS):
             refuse(f"{why}: {shown}")
             bad = True
             continue
@@ -152,6 +247,15 @@ def main(argv):
             refuse(f"cannot read the staged content of: {shown}")
             bad = True
             continue
+        if action == PIXELS:
+            try:
+                why = pixel_png(blob.stdout)[1]
+            except BaseException as error:  # whatever it raises, the picture is not committed
+                why = f"the pixel check failed ({type(error).__name__})"
+            if why:
+                refuse(f"{why}: {shown}")
+                bad = True
+            continue  # a picture is never also given to the text scan
         done = subprocess.run([scan, "-"], input=blob.stdout, stdout=sys.stderr)
         if done.returncode != 0:
             refuse(f"the private-text scan failed on the staged content of: {shown}")

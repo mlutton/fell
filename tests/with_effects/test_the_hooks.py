@@ -6,9 +6,12 @@ git configuration are switched off and identities are explicit, so nothing depen
 """
 
 import os
+import shutil
+import struct
 import subprocess
 import tempfile
 import unittest
+import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -345,6 +348,90 @@ class HookTests(unittest.TestCase):
         )
         self.assertEqual(done.returncode, 1)
         self.assertIn("fell.privateScan", done.stdout)
+
+
+TEXT_ONLY_STAND_IN = """#!/bin/sh
+# stand-in scan: reads standard input ("-") and fails when it is not UTF-8, as the real scan does
+python3 -c 'import sys; sys.stdin.buffer.read().decode("utf-8")' 2>/dev/null && exit 0
+echo "stand-in scan: not UTF-8" >&2
+exit 1
+"""
+
+
+def png_chunk(kind, body):
+    return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+
+
+def png(extra=b""):
+    """A 1 by 1 RGB PNG; `extra` is chunks to put before the pixel data."""
+    return (b"\x89PNG\r\n\x1a\n" + png_chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
+            + extra + png_chunk(b"IDAT", zlib.compress(bytes(4))) + png_chunk(b"IEND", b""))
+
+
+class ScreenshotHookTests(unittest.TestCase):
+    """A .png directly in docs/screenshots/ is judged by its bytes, not given to the text scan."""
+
+    git = HookTests.git
+    commit = HookTests.commit
+
+    def setUp(self):
+        HookTests.setUp(self)
+        self.scan.write_text(TEXT_ONLY_STAND_IN)
+        (self.repo / "docs" / "screenshots").mkdir(parents=True)
+
+    def stage(self, name, data):
+        (self.repo / name).write_bytes(data)
+        self.git("add", "--", name)
+
+    def assert_refused_with(self, line):
+        done = self.commit()
+        self.assertNotEqual(done.returncode, 0, done.stdout)
+        self.assertEqual(done.stdout, line + "\n")
+
+    def test_a_pixel_only_png_in_the_folder_commits(self):
+        self.stage("docs/screenshots/a.png", png())
+        done = self.commit()
+        self.assertEqual(done.returncode, 0, done.stdout)
+
+    def test_a_text_file_named_png_in_the_folder_is_refused(self):
+        self.stage("docs/screenshots/a.png", b"plain text\n")
+        self.assert_refused_with("commit refused: not a PNG: 'docs/screenshots/a.png'")
+
+    def test_a_png_with_a_text_chunk_in_the_folder_is_refused(self):
+        self.stage("docs/screenshots/a.png", png(png_chunk(b"tEXt", b"Comment\x00note")))
+        self.assert_refused_with(
+            "commit refused: a chunk that is not IHDR, IDAT or IEND (b'tEXt'): 'docs/screenshots/a.png'")
+
+    def test_a_pixel_check_that_raises_refuses_the_picture(self):
+        hooks = Path(self.tmp.name) / "hooks"
+        shutil.copytree(HOOKS, hooks, ignore=shutil.ignore_patterns("__pycache__"))
+        script = hooks / "staged_scan.py"
+        main_call = 'if __name__ == "__main__":'
+        source = script.read_text()
+        self.assertEqual(source.count(main_call), 1)
+        raising = "def pixel_png(data):\n    raise SystemExit(0)\n\n\n"
+        script.write_text(source.replace(main_call, raising + main_call))
+        self.git("config", "core.hooksPath", str(hooks))
+        self.stage("docs/screenshots/a.png", png())
+        self.assert_refused_with(
+            "commit refused: the pixel check failed (SystemExit): 'docs/screenshots/a.png'")
+
+    def assert_the_scan_refused(self, name):
+        done = self.commit()
+        self.assertNotEqual(done.returncode, 0, done.stdout)
+        refusals = [line for line in done.stdout.splitlines() if line.startswith("commit refused:")]
+        self.assertEqual(
+            refusals, [f"commit refused: the private-text scan failed on the staged content of: '{name}'"])
+
+    def test_pins_that_a_pixel_only_png_outside_the_folder_goes_to_the_scan(self):
+        self.stage("a.png", png())
+        self.assert_the_scan_refused("a.png")
+
+    def test_pins_that_a_rename_out_of_the_folder_goes_to_the_scan(self):
+        self.stage("docs/screenshots/a.png", png())
+        self.git("-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "a picture")
+        self.git("mv", "docs/screenshots/a.png", "a.png")
+        self.assert_the_scan_refused("a.png")
 
 
 if __name__ == "__main__":

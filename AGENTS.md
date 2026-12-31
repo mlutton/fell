@@ -6,6 +6,7 @@ Fell's own rule: no real ticket title, session name, private-tracker ticket numb
 
 ## Everyone
 
+- For a change that adds or replaces a file under `docs/screenshots/`, the builder and the reviewer each open every image before it is pushed and see that it shows only the sample project, because no scan reads a picture.
 - Work in your own git worktree beside the clone, made from `origin/main`. Leave the main clone and other worktrees as they are.
 - The rules are in `CODING_STANDARDS_SHARED.md`, then `CODING_STANDARDS.md`. The core is `fell/core`; effects go in `fell/shell`.
 - The check command is `./checks/all.sh`. It takes no arguments. Exit 0: it passed, and a commit may follow. Exit 1: a stage failed; fix the code and run it again. Exit 2: it could not run (a listed Python is missing, for example); stop and report.

@@ -2,6 +2,8 @@
 
 Early. Nothing is stable.
 
+Fell is a small web app you run on your own machine. It shows what is waiting on you and what work is in progress, and it posts your answers to GitHub tickets.
+
 ## Layout
 
 - `fell/core`: decisions, as pure modules. The shared check `tests/by_value/test_the_core_has_no_effects.py` reads their source and fails on an effect. Its data is `tests/by_value/core_check_data.json`. Time is passed in as a value.
@@ -31,7 +33,7 @@ Now, Work, Ticket and the Answer log are available on this machine, and under [r
 FELL_SOURCE=sample python3 -m fell.shell.app serve
 ```
 
-then open `http://localhost:8420/now`. `FELL_SOURCE` is `sample` (the folder `sample/`, with its own clock) or `home` (which also needs `FELL_HOME_CHECKOUT`, the folder of a Home checkout, whose `scripts/work-status` and `scripts/plan-view` are run every 3 minutes). `FELL_PORT` is 8420 unless set, from 1024 to 65535. The server listens on `127.0.0.1` only. It answers a request that carries no forwarding header (`X-Forwarded-For`, `X-Forwarded-Host`, `X-Forwarded-Proto` or `Tailscale-Funnel-Request`) when its `Host` header is that address on that port, and a forwarded request only under [remote access](#remote-access). Any other request gets 403, and no page may be framed. `python3 -m fell.shell.app page now` (or `page work`) prints one page and exits.
+then open `http://localhost:8420/now`. `FELL_SOURCE` is `sample` (the folder `sample/`, with its own clock) or `home` (which also needs `FELL_HOME_CHECKOUT`, the folder of a Home checkout, whose `scripts/work-status` and `scripts/plan-view` are run every 3 minutes). Home is a repository that is not public, so without access to it only `sample` works. `FELL_PORT` is 8420 unless set, from 1024 to 65535. The server listens on `127.0.0.1` only. It answers a request that carries no forwarding header (`X-Forwarded-For`, `X-Forwarded-Host`, `X-Forwarded-Proto` or `Tailscale-Funnel-Request`) when its `Host` header is `127.0.0.1`, `localhost` or `[::1]` with that port, and a forwarded request only under [remote access](#remote-access). Any other request gets 403, and no page may be framed. `python3 -m fell.shell.app page now` (or `page work`) prints one page and exits.
 
 Now counts the rows that wait on you. A row the work read marks `for_owner` false is not counted; Now lists it under "Listed, not waiting on you".
 

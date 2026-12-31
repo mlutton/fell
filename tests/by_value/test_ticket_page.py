@@ -99,6 +99,9 @@ class TicketPage(unittest.TestCase):
         env = {"FELL_SOURCE": "home", "FELL_HOME_CHECKOUT": "sample"}
         reader = Mock(return_value=(1, None))
         with patch.object(app, "start_poller"), patch.object(app, "poll_once") as poll, \
+                patch.object(app, "start_cost_poller"), patch.object(app, "read_cost", return_value=(
+                    "work-status-cost", "2031-03-05T11:30:00Z", 1, None,
+                )), \
                 patch.object(app, "run_ticket_in", return_value=reader):
             self.assertEqual(app.main(["serve"], env, io.StringIO(), io.StringIO(), run=exercise), 0)
             poll.assert_not_called()

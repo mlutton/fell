@@ -44,14 +44,15 @@ import threading
 from fell.core.answer import answer_argv
 from fell.core.picture import NOT_JSON
 from fell.core.sample_check import sample_problems, ticket_file_digits
-from fell.core.shapes import FILE_OF_KIND, KIND_READS, SAMPLE_KINDS, plain_file_name, shape_problems
-from fell.core.source import HOME_READS, SOURCE_HOME, sample_folder, source_of, ticket_argv
+from fell.core.shapes import FILE_OF_KIND, KIND_COST, KIND_READS, SAMPLE_KINDS, plain_file_name, shape_problems
+from fell.core.source import HOME_COST_READ, HOME_READS, SOURCE_HOME, sample_folder, source_of, ticket_argv
 from fell.core.stopping import (
     ANSWER, TICKET_READ, command_action, end_report, may_start, stops_after, waiting_line,
 )
 
 MAX_FILE_BYTES = 100000
 RUN_SECONDS = 120
+COST_RUN_SECONDS = 600
 ANSWER_RUN_SECONDS = 300
 STOP_LOOK_SECONDS = 0.05
 EXIT_OK, EXIT_PROBLEMS, EXIT_UNREADABLE, EXIT_USAGE = 0, 1, 2, 3
@@ -137,8 +138,8 @@ def load_folder(folder, *, include_tickets=True):
     """({file name: parsed JSON or NOT_JSON} for every file but reads.json, the manifest), else Unreadable.
 
     A folder entry that is not a regular file is named with a trailing `/` and holds NOT_JSON, so
-    the core reports it; but one of the three kind files that is a link or not a regular file is
-    refused here, as `<name>: not a regular file`. The manifest and the three kind files are required.
+    the core reports it; but a kind file that is a link or not a regular file is
+    refused here, as `<name>: not a regular file`. The manifest and the kind files are required.
     Ticket files are loaded for the sample check, which indexes their values under `parsed["tickets"]`.
     The polled reads skip those files so a bad ticket read can fail on its own page.
     """
@@ -175,14 +176,14 @@ def check_folder(folder):
     return sample_problems(manifest, files)
 
 
-def run_command(argv, cwd=None, env=None):
+def run_command(argv, cwd=None, env=None, *, limit_seconds=RUN_SECONDS):
     """(exit code, standard output text) of one command; (1, None) when it cannot start or runs too long.
 
     `cwd` is the folder it runs in and `env` the environment it gets, each `None` for the caller's own.
     Process starts are kept in this module."""
     try:
         done = subprocess.run(
-            list(argv), capture_output=True, text=True, timeout=RUN_SECONDS, check=False, cwd=cwd, env=env
+            list(argv), capture_output=True, text=True, timeout=limit_seconds, check=False, cwd=cwd, env=env
         )
     except (OSError, subprocess.SubprocessError):
         return (1, None)
@@ -420,6 +421,16 @@ def _listed_value(folder, files, manifest_name, name):
     return files[name]
 
 
+def _read_home_feed(run_home, name, argv, at):
+    code, text = run_home(argv)
+    return name, at, code, _parsed_or_not_json(text)
+
+
+def read_cost(run_home, at):
+    """Read the cost feed independently of the regular reads."""
+    return _read_home_feed(run_home, KIND_COST, HOME_COST_READ, at)
+
+
 def read_all(env, run_home, now):
     """Every read of the chosen source, as tuples `(feed, at, exit, value)`.
 
@@ -434,11 +445,7 @@ def read_all(env, run_home, now):
     if problem is not None:
         raise SourceRefused(problem)
     if source == SOURCE_HOME:
-        reads = []
-        for name, argv in HOME_READS:
-            code, text = run_home(argv)
-            reads.append((name, now, code, _parsed_or_not_json(text)))
-        return reads
+        return [_read_home_feed(run_home, name, argv, now) for name, argv in HOME_READS]
     folder = sample_folder(env)
     manifest_name = FILE_OF_KIND[KIND_READS]
     files, manifest = load_folder(folder, include_tickets=False)

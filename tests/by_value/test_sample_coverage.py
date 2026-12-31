@@ -7,16 +7,14 @@ from pathlib import Path
 import sample_fixtures as fx
 from fell.core.picture import STALE_SECONDS, current_picture
 from fell.core.sample_check import CASES, coverage_problems, manifest_problems, sample_problems
-from fell.core.shapes import SAMPLE_KINDS, parse_time
+from fell.core.shapes import FILE_OF_KIND, SAMPLE_KINDS, parse_time
 
 SAMPLE = Path(__file__).resolve().parents[2] / "sample"
 NOW = parse_time(fx.NOW)
 
 
 def real_parsed():
-    names = {"work-status-both": "work-status-both.json", "work-status-spend": "work-status-spend.json",
-             "plan-view": "plan-view.json", "reads": "reads.json"}
-    parsed = {kind: json.loads((SAMPLE / name).read_text(encoding="utf-8")) for kind, name in names.items()}
+    parsed = {kind: json.loads((SAMPLE / name).read_text(encoding="utf-8")) for kind, name in FILE_OF_KIND.items()}
     parsed["tickets"] = {
         int(path.stem[7:]): json.loads(path.read_text(encoding="utf-8"))
         for path in SAMPLE.glob("ticket-*.json")
@@ -74,6 +72,7 @@ def break_not_for_owner(parsed):
 
 def break_fresh(parsed):
     parsed["reads"]["reads"][0]["at"] = "2031-03-05T11:00:00Z"
+    parsed["reads"]["reads"].pop()
 
 
 def break_stale(parsed):
@@ -105,12 +104,13 @@ BREAKS = (
     ("ticket-open-question", lambda parsed: parsed["tickets"].pop(5012)),
     ("ticket-scope-with-pull", lambda parsed: parsed["tickets"].pop(5011)),
     ("ticket-nothing-written", lambda parsed: parsed["tickets"].pop(5033)),
+    ("cost-not-counted", lambda parsed: parsed["work-status-cost"]["cost"].clear()),
 )
 
 
 class Coverage(unittest.TestCase):
-    def test_the_fixture_covers_all_seventeen_cases(self):
-        self.assertEqual(len(CASES), 17)
+    def test_the_fixture_covers_all_eighteen_cases(self):
+        self.assertEqual(len(CASES), 18)
         self.assertEqual(coverage_problems(fx.parsed(), NOW), [])
 
     def test_coverage_problems_names_each_missing_case(self):
@@ -127,7 +127,7 @@ class Coverage(unittest.TestCase):
 
     def test_an_empty_sample_misses_every_case(self):
         problems = coverage_problems({}, NOW)
-        self.assertEqual(len(problems), 17, problems)
+        self.assertEqual(len(problems), len(CASES), problems)
         for case in CASES:
             self.assertTrue(any(case in line for line in problems), case)
 
@@ -146,6 +146,7 @@ class Coverage(unittest.TestCase):
         for age, case, missing in cases:
             with self.subTest(age=age, case=case):
                 parsed = fx.parsed()
+                parsed["reads"]["reads"].pop()
                 seconds = NOW - age
                 at = "2031-03-05T%02d:%02d:%02dZ" % (seconds // 3600 % 24, seconds // 60 % 60, seconds % 60)
                 index = 0 if case == "read-fresh" else 1
@@ -161,6 +162,7 @@ class Coverage(unittest.TestCase):
         for case, index in (("read-fresh", 0), ("read-stale", 1)):
             with self.subTest(case=case):
                 parsed = fx.parsed()
+                parsed["reads"]["reads"].pop()
                 del parsed["reads"]["reads"][index]
                 problems = coverage_problems(parsed, NOW)
                 self.assertEqual(len(problems), 1, problems)
@@ -182,12 +184,13 @@ class Coverage(unittest.TestCase):
         self.assertEqual(
             {feed: (row["state"], row["good_age"], row["problem"]) for feed, row in rows.items()},
             {"work-status-both": ("fresh", 90, None), "work-status-spend": ("stale", 6300, None),
-             "plan-view": ("failed", 600, "exit 1")},
+             "plan-view": ("failed", 600, "exit 1"), "work-status-cost": ("fresh", 1800, None)},
         )
         self.assertEqual(rows["work-status-both"]["not_read"], ["sample-org/sample-extras"])
 
     def test_a_read_after_now_is_not_fresh(self):
         parsed = fx.parsed()
+        parsed["reads"]["reads"].pop()
         parsed["reads"]["reads"][0]["at"] = "2031-03-05T12:00:30Z"
         self.assertIn("read-fresh", coverage_problems(parsed, NOW)[0])
 
@@ -305,9 +308,8 @@ class Manifest(unittest.TestCase):
     def test_sample_manifest_matches_the_real_folder(self):
         parsed = real_parsed()
         files = {"README.md": (), "answers.log": ()}
-        for kind, name in (("work-status-both", "work-status-both.json"), ("work-status-spend", "work-status-spend.json"),
-                           ("plan-view", "plan-view.json")):
-            files[name] = parsed[kind]
+        for kind in SAMPLE_KINDS:
+            files[FILE_OF_KIND[kind]] = parsed[kind]
         files.update({f"ticket-{number}.json": value for number, value in parsed["tickets"].items()})
         names = sorted(path.name for path in SAMPLE.iterdir())
         self.assertEqual(names, sorted(list(files) + ["reads.json"]))
@@ -316,7 +318,7 @@ class Manifest(unittest.TestCase):
 
 class SampleProblems(unittest.TestCase):
     def test_the_fixture_has_no_problem_and_the_count_is_the_number_of_reads(self):
-        self.assertEqual(sample_problems(fx.reads(), fx.files()), ([], 4))
+        self.assertEqual(sample_problems(fx.reads(), fx.files()), ([], 5))
 
     def test_a_shape_problem_in_a_file_returns_only_shape_problems_prefixed_with_the_file_name(self):
         manifest, files = fx.reads(), fx.files()
@@ -353,7 +355,7 @@ class SampleProblems(unittest.TestCase):
         files["work-status-both.json"]["running"]["claude"] += 1
         without_need(files_as_parsed(files), "release")
         problems, count = sample_problems(manifest, files)
-        self.assertEqual(count, 4)
+        self.assertEqual(count, 5)
         self.assertEqual(len(problems), 3, problems)
         self.assertTrue(problems[0].startswith("extra.json: a sample file that no read"), problems)
         self.assertTrue(problems[1].startswith("running: running.claude"), problems)
@@ -363,7 +365,7 @@ class SampleProblems(unittest.TestCase):
         manifest, files = fx.reads(), fx.files()
         files["notes.txt"] = ()
         problems, count = sample_problems(manifest, files)
-        self.assertEqual(count, 4)
+        self.assertEqual(count, 5)
         self.assertEqual(problems, ["notes.txt: unexpected file in the sample folder (only JSON files, README.md and answers.log)"])
 
     def test_a_kind_file_missing_from_the_files_is_a_shape_problem(self):
@@ -377,15 +379,15 @@ class SampleProblems(unittest.TestCase):
     def test_the_real_sample_has_no_problem(self):
         parsed = real_parsed()
         files = {"README.md": ()}
-        for kind in ("work-status-both", "work-status-spend", "plan-view"):
+        for kind in SAMPLE_KINDS:
             files[kind + ".json"] = parsed[kind]
         files.update({f"ticket-{number}.json": value for number, value in parsed["tickets"].items()})
-        self.assertEqual(sample_problems(parsed["reads"], files), ([], 5))
+        self.assertEqual(sample_problems(parsed["reads"], files), ([], 6))
 
 
 def files_as_parsed(files):
     """The kind files of a `files` dict as `{kind: value}`, the same objects, for the `without_need` helper."""
-    return {kind: files[kind + ".json"] for kind in ("work-status-both", "work-status-spend", "plan-view")}
+    return {kind: files[FILE_OF_KIND[kind]] for kind in SAMPLE_KINDS}
 
 
 if __name__ == "__main__":

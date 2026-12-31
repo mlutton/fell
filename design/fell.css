@@ -123,7 +123,8 @@
 .t{width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0;border-top:1px solid var(--thread)}
 .t th,.t td{padding:10px 16px 10px 0;text-align:left;vertical-align:top;border-bottom:1px solid var(--line);font-weight:400;overflow-wrap:break-word}
 .t thead th{font-size:12px;font-weight:800;letter-spacing:1.1px;text-transform:uppercase;color:var(--label);padding-block:7px}
-.work .lane~.lane thead th{padding-block:0;border:0;font-size:0;line-height:0} /* named once; still read out */
+.work .lane~.lane:not(.other-cost) thead th{padding-block:0;border:0;font-size:0;line-height:0} /* named once; still read out */
+.cost-read{padding-block:8px;font-size:14px;color:var(--ink-2)}
 .t :is(th,td):last-child{padding-right:0}
 .t tbody th a{font-weight:600;color:var(--ink);text-decoration:none}
 .fell .t tbody th a:hover{text-decoration:underline}

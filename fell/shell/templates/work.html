@@ -18,7 +18,24 @@
 </div>
 {% endif %}
 <div class="work">
-{% for lane in view.lanes %}{{ m.lane(lane.title, lane.status, lane.done, lane.counted, lane.rows, repo) }}{% endfor %}
-{% if view.loose %}{{ m.lane("Not in a lane", none, none, none, view.loose, repo) }}{% endif %}
+{{ m.cost_read(cost) }}
+{% for lane in view.lanes %}{{ m.lane(lane.title, lane.status, lane.done, lane.counted, lane.rows, repo, cost.cells) }}{% endfor %}
+{% if view.loose %}{{ m.lane("Not in a lane", none, none, none, view.loose, repo, cost.cells) }}{% endif %}
+{% if cost.days is not none %}
+<section class="lane other-cost">
+<div class="lanehead"><h2>Cost of other tickets</h2></div>
+<p class="sub">Open tickets and tickets closed in the last {{ cost.days }} days.</p>
+{% if cost.others %}
+<table class="t">
+<thead><tr><th scope="col" style="width: 12%">Ticket</th><th scope="col" style="width: 70%">Title</th><th scope="col" style="width: 18%">Cost (weighted tokens)</th></tr></thead>
+<tbody>
+{% for row in cost.others %}
+<tr><th scope="row">{{ m.ticket_link(row.number, row.number) }}</th><td>{{ row.title }}</td><td data-l="Cost">{{ row.cell }}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+{% else %}<p class="sub">No other tickets in this read.</p>{% endif %}
+</section>
+{% endif %}
 </div>
 {% endblock %}

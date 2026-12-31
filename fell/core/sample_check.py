@@ -18,7 +18,7 @@ that is missing by its id.
 from fell.core.answerlog import LOG_NAME
 from fell.core.picture import current_picture
 from fell.core.shapes import (
-    DIGITS, FILE_OF_KIND, KIND_BOTH, KIND_PLAN, KIND_READS, KIND_TICKET, SAMPLE_KINDS,
+    DIGITS, FILE_OF_KIND, KIND_BOTH, KIND_COST, KIND_PLAN, KIND_READS, KIND_TICKET, SAMPLE_KINDS,
     parse_time, plain_file_name, shape_problems,
 )
 from fell.core.source import GOOD_EXITS
@@ -41,7 +41,7 @@ CASES = (
     "goals-stages", "lanes", "public-pr", "pr-not-read", "limit-line",
     "read-fresh", "read-stale", "read-failed",
     "ticket-open-question", "ticket-scope-with-pull", "ticket-nothing-written",
-    "not-for-owner",
+    "not-for-owner", "cost-not-counted",
 )
 
 
@@ -386,7 +386,8 @@ def coverage_problems(parsed, now):
       and the files they list;
     - `ticket-open-question`, `ticket-scope-with-pull`, `ticket-nothing-written`: ticket reads
       with an unanswered question, scope and a pull request, or no question, newest comment or scope;
-    - `not-for-owner`: a need with a number and `for_owner` false.
+    - `not-for-owner`: a need with a number and `for_owner` false;
+    - `cost-not-counted`: a cost ticket with something that could not be counted.
     """
     present = {
         "blocker-question": _has_section(parsed, SECTION_QUESTION),
@@ -408,6 +409,8 @@ def coverage_problems(parsed, now):
     read_cases = _read_states(parsed, now)
     for case in ("read-fresh", "read-stale", "read-failed"):
         present[case] = case in read_cases
+    cost = parsed.get(KIND_COST)
+    present["cost-not-counted"] = cost is not None and any(ticket["not_counted"] for ticket in cost["cost"])
     tickets = parsed.get("tickets", {}).values()
     present["ticket-open-question"] = any(
         value["question"] is not None and not value["question"]["answered"] for value in tickets

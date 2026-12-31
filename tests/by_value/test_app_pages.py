@@ -45,6 +45,7 @@ class Variants(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.count = 0
+        self.apps = {}
 
     def folder(self, change=None):
         """A copy of the sample folder; `change(manifest, both, plan)` edits the three parsed files."""
@@ -59,11 +60,13 @@ class Variants(unittest.TestCase):
         return target
 
     def client(self, folder=None):
-        """A test client of the app over a sample folder, and the text of both pages."""
-        env = {"FELL_SOURCE": "sample", "FELL_SAMPLE_DIR": str(folder or SAMPLE)}
-        reads, now = shell_app._read_sample(env)
-        kept = Kept(reads)
-        return create_app(PORT, kept, lambda: now).test_client()
+        """A fresh client for the app serving this test's fixed sample snapshot."""
+        folder = folder or SAMPLE
+        if folder not in self.apps:
+            env = {"FELL_SOURCE": "sample", "FELL_SAMPLE_DIR": str(folder)}
+            reads, now = shell_app._read_sample(env)
+            self.apps[folder] = create_app(PORT, Kept(reads), lambda: now)
+        return self.apps[folder].test_client()
 
     def get(self, name, folder=None):
         response = self.client(folder).get(f"/{name}", headers=GOOD)
@@ -80,7 +83,7 @@ class TheRealSample(Variants):
     def test_ticket_links_follow_the_order_of_now_items_and_work_rows(self):
         for page, expected in (
             ("now", ["5012", "5012", "5017", "5011", "5021", "5013"]),
-            ("work", ["5011", "5012", "5013", "5016", "5017", "5018", "5021", "5022"]),
+            ("work", ["5011", "5012", "5013", "5016", "5017", "5018", "5021", "5022", "5048"]),
         ):
             with self.subTest(page=page):
                 self.assertEqual(re.findall(r'href="/ticket/(\d+)"', self.get(page)), expected)

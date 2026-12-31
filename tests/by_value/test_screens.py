@@ -38,7 +38,7 @@ ITEM_KEYS = [
 WORK_KEYS = [
     "attempt_at", "lanes", "loose", "mode", "not_read", "plan_attempt_at", "plan_problem",
     "plan_read_age", "plan_read_at", "plan_state", "problem", "read_age", "read_at", "read_state",
-    "running", "sessions", "tense", "tickets_open",
+    "running", "sessions", "shown_tickets", "tense", "tickets_open",
 ]
 ROW_KEYS = ["plan_mark", "prs", "session", "state_text", "ticket", "title", "waits"]
 LANE_KEYS = ["counted", "done", "rows", "status", "title"]
@@ -363,6 +363,7 @@ class WorkView(unittest.TestCase):
         self.assertEqual([lane["title"] for lane in view["lanes"]],
                          ["Seed catalogue (lane A)", "Shelf labels (lane B)", "Greenhouse log (lane C)"])
         self.assertEqual(view["tickets_open"], 8)
+        self.assertEqual(view["shown_tickets"], {5011, 5012, 5013, 5016, 5017, 5018, 5021, 5022})
         self.assertEqual(view["loose"], [])
         for lane in view["lanes"]:
             self.assertEqual(sorted(lane), LANE_KEYS)

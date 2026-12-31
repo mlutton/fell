@@ -69,4 +69,37 @@
 <section class="stack"><h2>Current scope</h2>{{ written(view.scope, "No scope is written yet.") }}</section>
 </div>
 {% endif %}
+<section class="stack">
+<h2>Cost</h2>
+<p class="sub">weighted tokens (assumed weights)</p>
+{{ m.cost_read(cost) }}
+{% if cost.ticket %}
+<p><b>Total:</b> {{ cost.total }}</p>
+{% if cost.parts %}
+{% set count_labels = ("Input", "Cache write (5 min)", "Cache write (1 h)", "Cache read", "Output") %}
+<table class="t">
+<thead><tr><th scope="col">Part</th><th scope="col">Weighted</th>{% for label in count_labels %}<th scope="col">{{ label }}</th>{% endfor %}</tr></thead>
+<tbody>
+{% for part in cost.parts %}
+<tr><th scope="row">{{ part.name }}</th><td data-l="Weighted">{{ part.weighted }}</td>
+{% for label in count_labels %}
+<td data-l="{{ label }}">{{ part.counts[loop.index0] }}</td>
+{% endfor %}</tr>
+{% endfor %}
+</tbody>
+</table>
+{% endif %}
+{% for entry in cost.ticket.not_counted %}<p>{{ entry.part }}: not counted ({{ entry.why }})</p>{% endfor %}
+{% if cost.ticket.codex %}
+<h3>Codex tokens</h3>
+<ul>
+{% for call in cost.ticket.codex %}
+<li>{{ call.role }} · {{ call.model }} ({{ call.effort }}) · Input {{ call.input }}, cached {{ call.cached }}, output {{ call.output }}</li>
+{% endfor %}
+</ul>
+{% endif %}
+{% elif cost.days is not none %}
+<p>This read has no cost for this ticket. It covers open tickets and tickets closed in the last {{ cost.days }} days.</p>
+{% endif %}
+</section>
 {% endblock %}

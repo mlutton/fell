@@ -15,7 +15,7 @@ from pathlib import Path
 from fell.shell import sample as shell
 from test_sample_command import Folder, run
 
-KIND_FILES = ("work-status-both.json", "work-status-spend.json", "plan-view.json")
+KIND_FILES = ("work-status-both.json", "work-status-spend.json", "plan-view.json", "work-status-cost.json")
 
 
 class Loader(Folder):
@@ -67,7 +67,7 @@ class Loader(Folder):
         self.assertIn("extra.json/: unexpected file in the sample folder (only JSON files, README.md and answers.log)", out)
 
     def test_still_the_good_sample_prints_its_one_line(self):
-        self.assertEqual(run(["check", str(self.folder)]), (0, "sample ok: 5 reads, 0 problems\n", ""))
+        self.assertEqual(run(["check", str(self.folder)]), (0, "sample ok: 6 reads, 0 problems\n", ""))
 
 
 if __name__ == "__main__":

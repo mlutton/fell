@@ -179,6 +179,7 @@ class TheStartOfServe(unittest.TestCase):
     def serve(self, env):
         started = []
         with mock.patch.object(shell_app, "start_poller", side_effect=lambda poll, stop: started.append(poll)), \
+                mock.patch.object(shell_app, "start_cost_poller", side_effect=lambda poll, stop: started.append(poll)), \
                 mock.patch.object(shell_app, "checkout_state", return_value=(None, None)), \
                 mock.patch.object(shell_app, "run_command", return_value=(1, None)):
             code = main(["serve"], env, io.StringIO(), io.StringIO(), run=lambda *args: None)
@@ -187,7 +188,7 @@ class TheStartOfServe(unittest.TestCase):
     def test_the_poller_starts_for_home_only(self):
         _, home = self.serve({"FELL_SOURCE": "home", "FELL_HOME_CHECKOUT": "/a/checkout"})
         _, sample = self.serve({"FELL_SOURCE": "sample", "FELL_SAMPLE_DIR": str(SAMPLE)})
-        self.assertEqual(len(home), 1)
+        self.assertEqual(len(home), 2)
         self.assertEqual(sample, [])
 
     def test_a_page_command_with_home_reads_once_and_starts_no_poller(self):

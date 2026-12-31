@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 
 SAMPLE = Path(__file__).resolve().parents[2] / "sample"
 TICKET_FILES = ("ticket-5011.json", "ticket-5012.json", "ticket-5033.json")
-JSON_FILES = ("work-status-both.json", "work-status-spend.json", "plan-view.json", *TICKET_FILES)
+JSON_FILES = ("work-status-both.json", "work-status-spend.json", "plan-view.json", "work-status-cost.json", *TICKET_FILES)
 ALL_FILES = JSON_FILES + ("reads.json", "README.md", "answers.log")
 
 # Built from parts: the private-text scan refuses the whole strings in any file of the repository.

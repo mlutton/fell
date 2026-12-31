@@ -14,6 +14,7 @@ These files are the data of Fell's made-up "sample project". They are written by
 |---|---|
 | `work-status-both.json` | the work-status read with the `both` view, as JSON |
 | `work-status-spend.json` | the work-status read with the `spend` view, as JSON |
+| `work-status-cost.json` | the work-status read with the `cost` view, as JSON |
 | `plan-view.json` | the plan-view read, as JSON |
 | `reads.json` | a manifest of read attempts: which feed, when, the exit code, and the file (or null) |
 | `ticket-5011.json`, `ticket-5012.json`, `ticket-5033.json` | `ticket-view`, one ticket with its GitHub details, question, newest comment and scope |

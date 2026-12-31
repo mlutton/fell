@@ -5,6 +5,7 @@
     "access.py",
     "answer.py",
     "answerlog.py",
+    "cost.py",
     "environment.py",
     "picture.py",
     "recheck.py",

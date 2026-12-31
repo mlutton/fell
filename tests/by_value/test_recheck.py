@@ -371,6 +371,7 @@ class RecheckSharesThePollersRead(unittest.TestCase):
             polls[0]()
 
         with mock.patch.object(shell_app, "start_poller", side_effect=lambda poll, stop: polls.append(poll)), \
+                mock.patch.object(shell_app, "start_cost_poller"), \
                 mock.patch.object(shell_app, "run_command", return_value=(1, None)) as commands, \
                 mock.patch("fell.shell.checkout.run_command", return_value=(1, None)):
             code = main(["serve"], env, io.StringIO(), io.StringIO(), run=run)

@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "repo": "sample-org/sample-home",
+  "read_at": "2031-03-05T11:30:00Z",
+  "days": 7,
+  "not_read": ["A session had an unreadable usage record"],
+  "cost": [
+    {
+      "ticket": 5011,
+      "title": "Import the seed list from a spreadsheet",
+      "closed": false,
+      "total_weighted": 1560,
+      "parts": [
+        {"part": "shaping", "weighted": 300, "input": 80, "cache_write_5m": 8, "cache_write_1h": 0, "cache_read": 40, "output": 40},
+        {"part": "checks", "weighted": 120, "input": 20, "cache_write_5m": 0, "cache_write_1h": 0, "cache_read": 50, "output": 19},
+        {"part": "building", "weighted": 800, "input": 240, "cache_write_5m": 0, "cache_write_1h": 5, "cache_read": 100, "output": 108},
+        {"part": "review", "weighted": 200, "input": 45, "cache_write_5m": 0, "cache_write_1h": 0, "cache_read": 50, "output": 30},
+        {"part": "planning share", "weighted": 140, "input": 35, "cache_write_5m": 0, "cache_write_1h": 0, "cache_read": 50, "output": 20}
+      ],
+      "not_counted": [],
+      "codex": []
+    },
+    {
+      "ticket": 5012,
+      "title": "Check seed names for duplicates",
+      "closed": false,
+      "total_weighted": null,
+      "parts": [],
+      "not_counted": [{"part": "building", "why": "codex session"}],
+      "codex": [{"role": "builder", "model": "gpt-sample-1", "effort": "medium", "input": 75, "cached": 20, "output": 15}]
+    },
+    {
+      "ticket": 5048,
+      "title": "Label the trays for the spring seedlings",
+      "closed": true,
+      "total_weighted": 320,
+      "parts": [
+        {"part": "building", "weighted": 320, "input": 95, "cache_write_5m": 0, "cache_write_1h": 0, "cache_read": 50, "output": 44}
+      ],
+      "not_counted": [],
+      "codex": []
+    }
+  ],
+  "reads": {"files": 12, "opened": 2, "cache": "reused"}
+}

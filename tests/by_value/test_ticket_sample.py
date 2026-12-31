@@ -73,7 +73,7 @@ class TicketSample(unittest.TestCase):
         self.assertEqual(sample_problems(manifest, files), ([
             "ticket-5012.json: dated after now",
             "coverage: case ticket-open-question is not shown by the sample",
-        ], 5))
+        ], 6))
 
     def test_removing_question_ticket_names_open_question_case(self):
         self.assert_missing_case("ticket-5012.json", "ticket-open-question")
@@ -87,4 +87,4 @@ class TicketSample(unittest.TestCase):
     def assert_missing_case(self, filename, case):
         files, manifest = load_folder(SAMPLE)
         del files[filename]
-        self.assertEqual(sample_problems(manifest, files), ([f"coverage: case {case} is not shown by the sample"], 5))
+        self.assertEqual(sample_problems(manifest, files), ([f"coverage: case {case} is not shown by the sample"], 6))

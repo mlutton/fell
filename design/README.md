@@ -68,3 +68,4 @@ A dashed box or a word in brackets stands where each belongs. The Ticket mock-up
 - A missing answer log file is shown as a log with no lines, not as a failed read.
 - Nothing on the screen changes while a recheck runs, though it can take a minute. The mock-ups show only what comes after.
 - The built pages differ from the mock-ups in these ways: a row on Now for a session has no command; the navigation holds only Now and Work; every page ends with a line on the Home checkout; and a good but partial read with no items says "Nothing is listed as needing you."
+- Ticket has a Cost section with weighted tokens by part and in total, separately reported Codex counts, and reasons for uncounted parts. Work has a cost column and a Cost of other tickets list.

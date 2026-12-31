@@ -374,5 +374,6 @@ def work_view(both_row, plan_row, now):
         "sessions": sum(1 for launch in launches if launch["state"] == "running") if value is not None else None,
         "lanes": lanes,
         "loose": loose,
+        "shown_tickets": shown | {row["ticket"] for row in loose},
         "tickets_open": sum(len(lane["rows"]) for lane in lanes),
     }

@@ -20,8 +20,10 @@ read the page, what may become a link). The templates in `templates/` only lay o
 gave; their automatic escaping is what keeps a string from the data from becoming markup, and no
 template marks a string safe. A poller (home only) fires `poll_once` every `POLL_SECONDS`: it
 reads the two Home commands and the checkout, and keeps the result under a lock. Requests read
-what is kept and render the views. In Home mode Fell runs `ticket-view` for a Ticket GET, an
-answer POST that re-renders the Ticket page, or `page ticket <number>`. Each read has a limit of
+what is kept and render the views. A separate poller fires every `COST_POLL_SECONDS` and runs Home's
+cost read, which keeps a digest cache of its own and has a limit of 600 seconds; `page work` and
+`page ticket` run it once. In Home mode Fell runs `ticket-view` for a Ticket GET, an
+answer POST that re-renders the Ticket page, or `page ticket <number>`. Each Ticket read has a limit of
 60 seconds. A request with Sec-Fetch-Site must send exactly one value of `same-origin` or `none`
 to read the ticket. `HEAD` starts the read as `GET` does, so "a Ticket GET" here means `GET` or `HEAD`.
 Posting a Ticket answer runs the answer command in Home mode. The sample
@@ -30,12 +32,13 @@ answer log are read on request.
 
 `POST /now/recheck`, the Recheck now button, reads the feeds again and renders Now with what dropped
 off. `fell.core.recheck` decides whether a request may start a read and whether one is needed. It
-shares one `ReadGate` with the poller, so there is one read at a time. It runs the poller's read-only
-commands and writes nothing. It has no token or cookie: it needs the page's own `Origin`.
+shares one `ReadGate` with the regular poller. It runs the regular commands and writes nothing.
+It has no token or cookie: it needs the page's own `Origin`.
 
 SIGINT, SIGTERM and SIGHUP stop `serve` and `page`, unless the signal was ignored when Fell started.
 A running ticket read is killed at once, with its process group, and no ticket read or answer command
-starts after a stop begins (the poller's and a recheck's read-only commands are not covered). A running answer is
+starts after a stop begins (the pollers' and a recheck's commands are not covered: `serve` neither
+kills nor waits for a running cost read, which can outlive Fell and write Home's cache). A running answer is
 waited for, under its own limit, while no new connection is accepted;
 standard error says that Fell is waiting and how each answer ended. A SIGINT or SIGTERM after the first
 stop kills the answer's group; a SIGHUP after it changes nothing. SIGKILL and SIGQUIT are not handled.
@@ -71,17 +74,19 @@ from fell.core.answer import (
     repeated_fields,
 )
 from fell.core.answerlog import answer_log_view, log_folder
-from fell.core.picture import POLL_SECONDS, current_picture, remember
+from fell.core.cost import ticket_cost, work_cost
+from fell.core.picture import COST_POLL_SECONDS, POLL_SECONDS, current_picture, remember
 from fell.core.recheck import needs_read, recheck_allowed, recheck_result, seen_rows
 from fell.core.rows import comment_heading, other_repository, pull_state, row_parts, since_text, text_below_heading
 from fell.core.screens import checkout_line, now_view, time_text, work_view
-from fell.core.shapes import KIND_BOTH, KIND_PLAN, SAMPLE_KINDS, parse_time
-from fell.core.source import HOME_READS, SOURCE_HOME, SOURCE_SAMPLE, sample_folder, source_of
+from fell.core.shapes import KIND_BOTH, KIND_COST, KIND_PLAN, SAMPLE_KINDS, parse_time
+from fell.core.source import SOURCE_HOME, SOURCE_SAMPLE, home_read_kind, sample_folder, source_of
 from fell.core.ticket import remember_ticket, ticket_joins, ticket_number, ticket_read_allowed, ticket_view
 from fell.shell.answerlog import read_answer_log
 from fell.shell.checkout import checkout_state
 from fell.shell.sample import (
-    ANSWER_RUN_SECONDS, AnswerStarted, SourceRefused, Stops, Unreadable, read_all, read_json, run_answer_in,
+    ANSWER_RUN_SECONDS, COST_RUN_SECONDS, AnswerStarted, SourceRefused, Stops, Unreadable,
+    read_all, read_cost, read_json, run_answer_in,
     run_command, run_ticket_in, sample_ticket_reader,
 )
 
@@ -133,6 +138,13 @@ class Kept:
         with self._lock:
             self._reads, self._checkout = list(reads), checkout
 
+    def merge(self, fresh, clock, *, checkout=None):
+        """Keep both pollers' reads, taking the time of the merge under the lock."""
+        with self._lock:
+            self._reads = remember(self._reads, fresh, clock())
+            if checkout is not None:
+                self._checkout = checkout
+
 
 class ReadGate:
     """One read at a time, shared by the poller and the button. `read` takes no argument and returns whether
@@ -160,18 +172,21 @@ class ReadGate:
 def run_home_in(checkout):
     """The `run_home` of the home source: runs the command's first word as `<checkout>/scripts/<word>`
     with the rest of its argv, in the checkout, with the caller's own environment (the Home scripts
-    need it for `gh`). Only the commands of HOME_READS run; any other argv gives `(1, None)`."""
-    allowed = {argv for _, argv in HOME_READS}
-
+    need it for `gh`). Only the commands of HOME_READS and HOME_COST_READ run; any other argv gives
+    `(1, None)`. The cost command has its own, longer limit."""
     def run_home(argv):
-        if tuple(argv) not in allowed:
+        kind = home_read_kind(argv)
+        if kind is None:
             return (1, None)
-        return run_command([os.path.join(checkout, "scripts", argv[0]), *argv[1:]], cwd=checkout)
+        command = [os.path.join(checkout, "scripts", argv[0]), *argv[1:]]
+        if kind == KIND_COST:
+            return run_command(command, cwd=checkout, limit_seconds=COST_RUN_SECONDS)
+        return run_command(command, cwd=checkout)
 
     return run_home
 
 
-def poll_once(env, run_home, read_checkout, kept, now):
+def poll_once(env, run_home, read_checkout, kept, now, *, clock=None):
     """One poll: read every Home command, stamped with `now`, and keep what `remember` carries.
     A refused setting or an unreadable source is a failed poll: nothing is kept and the next poll
     runs. Returns whether the read was kept."""
@@ -179,8 +194,7 @@ def poll_once(env, run_home, read_checkout, kept, now):
         fresh = read_all(env, run_home, time_text(now))
     except (SourceRefused, Unreadable):
         return False
-    reads, _ = kept.snapshot()
-    kept.update(remember(reads, fresh, now), read_checkout())
+    kept.merge(fresh, clock if clock is not None else lambda: now, checkout=read_checkout())
     return True
 
 
@@ -192,11 +206,20 @@ def poll_loop(poll, wait):
             return
 
 
-def start_poller(poll, stop):
-    """Start the daemon thread that polls every POLL_SECONDS until `stop` (an Event) is set."""
-    thread = threading.Thread(target=poll_loop, args=(poll, lambda: stop.wait(POLL_SECONDS)), daemon=True)
+def _start_poller(poll, stop, interval_seconds):
+    thread = threading.Thread(target=poll_loop, args=(poll, lambda: stop.wait(interval_seconds)), daemon=True)
     thread.start()
     return thread
+
+
+def start_poller(poll, stop):
+    """Start the regular poller."""
+    return _start_poller(poll, stop, POLL_SECONDS)
+
+
+def start_cost_poller(poll, stop):
+    """Start the independent cost poller."""
+    return _start_poller(poll, stop, COST_POLL_SECONDS)
 
 
 def whole_seconds():
@@ -218,10 +241,13 @@ def render_screen(name, kept, now, *, answers_notice=None, can_recheck=False, re
     now_screen, work_screen, line, picture = screens(kept, now)
     good = picture[KIND_BOTH]["good"]
     view = now_screen if name == "now" else work_screen
+    cost = None
+    if name == "work":
+        cost = work_cost(picture[KIND_COST], view["shown_tickets"])
     result = None if rechecked is None else recheck_result(rechecked[0], now_screen, rechecked[1])
     return render_template(f"{name}.html", page=name, view=view, nav_count=now_screen["count"], checkout=line,
                            repo=good[3]["repo"] if good is not None else None,
-                           answers_notice=answers_notice, can_recheck=can_recheck, result=result)
+                           answers_notice=answers_notice, can_recheck=can_recheck, result=result, cost=cost)
 
 
 def _unread_ticket(number):
@@ -359,6 +385,7 @@ def create_app(port, kept, clock, design=DESIGN, *, read_ticket=_unread_ticket,
             "ticket.html", page="ticket", view=view, work=work_screen,
             nav_count=now_screen["count"], checkout=line,
             answer=answer, token=token, sample_answer=source == SOURCE_SAMPLE,
+            cost=ticket_cost(picture[KIND_COST], requested),
         )
         if token is not None:
             with token_lock:
@@ -554,7 +581,12 @@ def _run_command_line(argv, env, out, err, run, source, port, remote, checkout, 
         read_ticket = run_ticket_in(checkout, TICKET_RUN_SECONDS, stops)
 
         def read_home():
-            return poll_once(env, run_home, lambda: checkout_state(checkout), kept, whole_seconds())
+            return poll_once(env, run_home, lambda: checkout_state(checkout), kept, whole_seconds(),
+                             clock=whole_seconds)
+
+        def poll_cost():
+            fresh = read_cost(run_home, time_text(whole_seconds()))
+            kept.merge([fresh], whole_seconds)
 
         gate = ReadGate(read_home, time.monotonic)
 
@@ -586,6 +618,8 @@ def _run_command_line(argv, env, out, err, run, source, port, remote, checkout, 
     if argv[0] == "page":
         if poll is not None:
             poll()
+            if ticket_page or argv[1] == "work":
+                poll_cost()
         path = f"/ticket/{argv[2]}" if ticket_page else f"/{argv[1]}"
         with app.test_request_context(path):
             page = app.dispatch_request()
@@ -594,6 +628,7 @@ def _run_command_line(argv, env, out, err, run, source, port, remote, checkout, 
     stop = threading.Event()
     if poll is not None:
         start_poller(poll, stop)
+        start_cost_poller(poll_cost, stop)
     try:
         run(app, HOST, port)
     except OSError as error:

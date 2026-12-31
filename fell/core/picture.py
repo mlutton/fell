@@ -14,11 +14,13 @@ later than `now`, and its value is not `None` or `NOT_JSON` and has the shape of
 The function never changes `reads`, reads no clock, file or the environment: time is a value here.
 """
 
-from fell.core.shapes import SAMPLE_KINDS, parse_time, shape_problems
+from fell.core.shapes import KIND_COST, SAMPLE_KINDS, parse_time, shape_problems
 from fell.core.source import GOOD_EXITS
 
 POLL_SECONDS = 180
 STALE_SECONDS = 3 * POLL_SECONDS
+COST_POLL_SECONDS = 1800
+COST_STALE_SECONDS = 3 * COST_POLL_SECONDS
 
 # A value that is not None and not any parsed JSON: a read that printed text that did not parse.
 NOT_JSON = ()
@@ -78,7 +80,7 @@ def _row(reads, feed, now):
         state = "none"
     elif not attempt_usable:
         state = "failed"
-    elif now - attempt_at <= STALE_SECONDS:
+    elif now - attempt_at <= (COST_STALE_SECONDS if feed == KIND_COST else STALE_SECONDS):
         state = "fresh"
     else:
         state = "stale"
@@ -101,7 +103,7 @@ def current_picture(reads, now, feeds):
 def remember(kept, fresh, now):
     """Reads to carry forward: from `kept + fresh`, for each name in `SAMPLE_KINDS` order, the
     newest usable read of `current_picture`, and after it the newest attempt when it exists and is
-    a different tuple. At most two reads per feed, six in all; a feed with no read contributes
+    a different tuple. At most two reads per feed; a feed with no read contributes
     none, and a read of another feed name or with a bad time is dropped. Neither list is changed."""
     picture = current_picture(kept + fresh, now, SAMPLE_KINDS)
     remembered = []

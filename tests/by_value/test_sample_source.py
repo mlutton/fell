@@ -129,7 +129,7 @@ class ReadAll(unittest.TestCase):
         with mock.patch.object(shell.subprocess, "run", side_effect=AssertionError("a process was started")) as run:
             reads = shell.read_all(self.env(), shell.run_command, "2031-03-05T12:00:00Z")
         self.assertEqual(run.call_count, 0)
-        self.assertEqual(len(reads), 5)
+        self.assertEqual(len(reads), 6)
 
     def test_home_source_with_the_real_run_command_calls_it_once_per_command(self):
         done = mock.Mock(returncode=0, stdout="{}")

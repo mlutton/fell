@@ -83,6 +83,15 @@ def spend():
     return {"version": 1, "repo": REPO, "read_at": TIME_SPEND, "days": 1, "not_read": [], "spend": inner}
 
 
+def cost():
+    return {
+        "version": 1, "repo": REPO, "read_at": TIME_BOTH, "days": 7, "not_read": [],
+        "cost": [{"ticket": 5012, "title": "A sample ticket", "closed": False, "total_weighted": None,
+                  "parts": [], "not_counted": [{"part": "building", "why": "no session file"}], "codex": []}],
+        "reads": {"files": 1, "opened": 0, "cache": "reused"},
+    }
+
+
 def plan():
     running = [ticket(5001, "building")]
     return {
@@ -113,18 +122,20 @@ def reads():
             {"feed": "work-status-spend", "at": TIME_SPEND, "exit": 0, "file": "work-status-spend.json"},
             {"feed": "plan-view", "at": TIME_PLAN, "exit": 0, "file": "plan-view.json"},
             {"feed": "plan-view", "at": TIME_PLAN_FAILED, "exit": 1, "file": None},
+            {"feed": "work-status-cost", "at": TIME_BOTH, "exit": 0, "file": "work-status-cost.json"},
         ],
     }
 
 
 def parsed():
     return {"work-status-both": both(), "work-status-spend": spend(), "plan-view": plan(),
-            "reads": reads(), "tickets": ticket_reads()}
+            "work-status-cost": cost(), "reads": reads(), "tickets": ticket_reads()}
 
 
 def files():
     return {
         "work-status-both.json": both(), "work-status-spend.json": spend(), "plan-view.json": plan(),
+        "work-status-cost.json": cost(),
         "README.md": (), **{f"ticket-{number}.json": value for number, value in ticket_reads().items()},
     }
 

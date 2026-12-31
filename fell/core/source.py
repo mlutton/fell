@@ -9,6 +9,8 @@ The word "source" here is the setting's: where Fell's reads come from. One read 
 printed something to look at: 0, or 3 when part of it was not read. Nothing here reads a clock.
 """
 
+from fell.core.shapes import KIND_COST
+
 SOURCE_SAMPLE = "sample"
 SOURCE_HOME = "home"
 ALLOWED_SOURCES = (SOURCE_SAMPLE, SOURCE_HOME)
@@ -19,8 +21,18 @@ HOME_READS = (
     ("work-status-both", ("work-status", "--json", "--view", "both")),
     ("plan-view", ("plan-view", "--json")),
 )
+HOME_COST_READ = ("work-status", "--json", "--view", "cost", "--cost-cache")
 
 GOOD_EXITS = (0, 3)
+
+
+def home_read_kind(argv):
+    """The feed for an allowed Home command, or None when no command matches."""
+    command = tuple(argv)
+    for kind, words in HOME_READS + ((KIND_COST, HOME_COST_READ),):
+        if command == words:
+            return kind
+    return None
 
 
 def ticket_argv(number):

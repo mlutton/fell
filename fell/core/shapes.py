@@ -4,7 +4,7 @@ A shape is a nested tuple, written once below and read by `_check`. `shape_probl
 returns one line per problem, each starting with the path of the value (`needs[0].since`) and
 saying the kind wanted and the kind found. An empty list means the value has the shape.
 
-The kinds are `work-status-both`, `work-status-spend`, `plan-view` (the three polled reads),
+The feed kinds are `work-status-both`, `work-status-spend`, `work-status-cost`, `plan-view`,
 `ticket-view` (a single ticket read) and `reads` (the manifest of polled attempts).
 
 The rules, one answer per input class:
@@ -28,14 +28,16 @@ DIGITS = "0123456789"
 # The kinds of a sample file, in the order the command checks them.
 KIND_BOTH = "work-status-both"
 KIND_SPEND = "work-status-spend"
+KIND_COST = "work-status-cost"
 KIND_PLAN = "plan-view"
 KIND_READS = "reads"
 KIND_TICKET = "ticket-view"
-SAMPLE_KINDS = (KIND_BOTH, KIND_SPEND, KIND_PLAN)
+SAMPLE_KINDS = (KIND_BOTH, KIND_SPEND, KIND_PLAN, KIND_COST)
 FEEDS = SAMPLE_KINDS
 FILE_OF_KIND = {
     KIND_BOTH: "work-status-both.json",
     KIND_SPEND: "work-status-spend.json",
+    KIND_COST: "work-status-cost.json",
     KIND_PLAN: "plan-view.json",
     KIND_READS: "reads.json",
 }
@@ -201,6 +203,30 @@ WORK_STATUS_SPEND = _obj({
     **READ_HEAD, "days": INT, "not_read": _list_of(STR), "spend": _obj(SPEND_FIELDS),
 })
 
+COUNTED_PARTS = ("shaping", "checks", "building", "review", "planning share")
+COST_REASONS = (
+    "no session file", "codex session", "codex build", "local build", "dispatched build",
+    "architect run", "planner session not found", "unknown model",
+)
+COST_COUNTS = ("input", "cache_write_5m", "cache_write_1h", "cache_read", "output")
+WORK_STATUS_COST = _obj({
+    **READ_HEAD, "days": INT, "not_read": _list_of(STR),
+    "cost": _list_of(_obj({
+        "ticket": INT, "title": STR, "closed": BOOL, "total_weighted": _opt(INT),
+        "parts": _list_of(_obj({
+            "part": ("oneof", COUNTED_PARTS), "weighted": _opt(INT),
+            **{kind: INT for kind in COST_COUNTS},
+        })),
+        "not_counted": _list_of(_obj({
+            "part": ("oneof", COUNTED_PARTS + ("architect",)), "why": ("oneof", COST_REASONS),
+        })),
+        "codex": _list_of(_obj({
+            "role": STR, "model": STR, "effort": STR, "input": INT, "cached": INT, "output": INT,
+        })),
+    })),
+    "reads": _obj({"files": INT, "opened": INT, "cache": ("oneof", ("off", "reused", "rebuilt", "not written"))}),
+})
+
 PLAN_VIEW = _obj({
     **READ_HEAD,
     "not_read": _list_of(STR),
@@ -230,6 +256,7 @@ READS = _obj({
 SHAPES = {
     KIND_BOTH: WORK_STATUS_BOTH,
     KIND_SPEND: WORK_STATUS_SPEND,
+    KIND_COST: WORK_STATUS_COST,
     KIND_PLAN: PLAN_VIEW,
     KIND_READS: READS,
     KIND_TICKET: TICKET_VIEW,
@@ -350,4 +377,11 @@ def shape_problems(kind, value):
         return [f"unknown shape kind {kind!r}; known: " + ", ".join(SHAPES)]
     problems = []
     _check(SHAPES[kind], value, "", problems)
+    if kind == KIND_COST and not problems:
+        seen = set()
+        for index, ticket in enumerate(value["cost"]):
+            number = ticket["ticket"]
+            if number in seen:
+                problems.append(f"cost[{index}].ticket: duplicate ticket in the cost read")
+            seen.add(number)
     return problems

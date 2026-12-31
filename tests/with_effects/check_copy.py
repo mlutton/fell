@@ -49,10 +49,10 @@ esac
 """
 
 
-def ruff_for_the_copy(environ, on_path, root):
-    """The Ruff a copy is given, as an absolute path: `RUFF` when set, else the one found on
-    `PATH`. The copy runs from its own folder, where a relative name would find nothing."""
-    found = environ.get("RUFF", on_path)
+def ruff_for_the_copy(named, on_path, root):
+    """The Ruff a copy is given, as an absolute path: `named` (`RUFF`) when set, else `on_path`,
+    the one found on `PATH`. The copy runs from its own folder, where a relative name would find nothing."""
+    found = on_path if named is None else named
     return str(root / found) if found else ""
 
 
@@ -93,7 +93,7 @@ class CheckCopy(unittest.TestCase):
             path = self.uv_folder + os.pathsep + path
         env = {"PATH": path, "PYTHON": python or sys.executable, "TMPDIR": str(self.scratch),
                "UV_STAND_IN_LOG": str(self.uv_log)}
-        env["RUFF"] = ruff_for_the_copy(os.environ, shutil.which("ruff"), ROOT)
+        env["RUFF"] = ruff_for_the_copy(os.environ.get("RUFF"), shutil.which("ruff"), ROOT)
         env.update(extra or {})
         if one_python:
             env["FELL_CHECK_ONE_PYTHON"] = "1"

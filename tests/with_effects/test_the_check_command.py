@@ -217,16 +217,16 @@ class TheRequirementsFileIsPinnedWithHashes(unittest.TestCase):
 
 class TheCopyIsGivenAnAbsoluteRuff(unittest.TestCase):
     def test_each_way_of_naming_ruff(self):
-        for environ, on_path, given in (
-            ({"RUFF": "/opt/ruff"}, None, "/opt/ruff"),
-            ({"RUFF": "bin/ruff"}, None, "/repo/bin/ruff"),
-            ({}, "/opt/ruff", "/opt/ruff"),
-            ({}, "bin/ruff", "/repo/bin/ruff"),
-            ({"RUFF": ""}, "/opt/ruff", ""),
-            ({}, None, ""),
+        for named, on_path, given in (
+            ("/opt/ruff", None, "/opt/ruff"),
+            ("bin/ruff", None, "/repo/bin/ruff"),
+            (None, "/opt/ruff", "/opt/ruff"),
+            (None, "bin/ruff", "/repo/bin/ruff"),
+            ("", "/opt/ruff", ""),
+            (None, None, ""),
         ):
-            with self.subTest(environ=environ, on_path=on_path):
-                self.assertEqual(ruff_for_the_copy(environ, on_path, Path("/repo")), given)
+            with self.subTest(named=named, on_path=on_path):
+                self.assertEqual(ruff_for_the_copy(named, on_path, Path("/repo")), given)
 
 
 class OnePlaceNamesTheVersions(unittest.TestCase):

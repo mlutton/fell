@@ -87,7 +87,8 @@ class CheckCopy(unittest.TestCase):
         env = {"PATH": path, "PYTHON": python or sys.executable, "TMPDIR": str(self.scratch),
                "UV_STAND_IN_LOG": str(self.uv_log)}
         if "RUFF" in os.environ:
-            env["RUFF"] = os.environ["RUFF"]
+            # The copy runs from its own folder, where a relative RUFF would name nothing.
+            env["RUFF"] = str(ROOT / os.environ["RUFF"])
         env.update(extra or {})
         if one_python:
             env["FELL_CHECK_ONE_PYTHON"] = "1"

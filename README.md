@@ -4,7 +4,7 @@ Early. Nothing is stable.
 
 Fell is a small web app you run on your own machine. It shows what is waiting on you and what work is in progress, and it posts your answers to GitHub tickets.
 
-![The Now page: four things that need you, longest wait first, each with one action](docs/screenshots/now.png)
+![The Now page: four things that need you, longest wait first](docs/screenshots/now.png)
 *Now, showing sample data: part of the sample is `not read` on purpose.*
 
 ![The Ticket page: a question for the owner, the ticket's state, newest comment and scope, and a box for the answer](docs/screenshots/ticket.png)

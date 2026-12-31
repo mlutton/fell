@@ -9,7 +9,7 @@ import sys
 import unittest
 from pathlib import Path
 
-from check_copy import MINE, ROOT, UV_STAND_IN, CheckCopy
+from check_copy import MINE, ROOT, UV_STAND_IN, CheckCopy, ruff_for_the_copy
 
 
 class CheckCommand(CheckCopy):
@@ -213,6 +213,20 @@ class TheRequirementsFileIsPinnedWithHashes(unittest.TestCase):
     def test_the_project_names_flask_as_its_dependency(self):
         project = (ROOT / "pyproject.toml").read_text()
         self.assertIn('dependencies = ["flask>=3.1.3,<4"]', project)
+
+
+class TheCopyIsGivenAnAbsoluteRuff(unittest.TestCase):
+    def test_each_way_of_naming_ruff(self):
+        for environ, on_path, given in (
+            ({"RUFF": "/opt/ruff"}, None, "/opt/ruff"),
+            ({"RUFF": "bin/ruff"}, None, "/repo/bin/ruff"),
+            ({}, "/opt/ruff", "/opt/ruff"),
+            ({}, "bin/ruff", "/repo/bin/ruff"),
+            ({"RUFF": ""}, "/opt/ruff", ""),
+            ({}, None, ""),
+        ):
+            with self.subTest(environ=environ, on_path=on_path):
+                self.assertEqual(ruff_for_the_copy(environ, on_path, Path("/repo")), given)
 
 
 class OnePlaceNamesTheVersions(unittest.TestCase):

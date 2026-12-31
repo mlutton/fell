@@ -49,6 +49,13 @@ esac
 """
 
 
+def ruff_for_the_copy(environ, on_path, root):
+    """The Ruff a copy is given, as an absolute path: `RUFF` when set, else the one found on
+    `PATH`. The copy runs from its own folder, where a relative name would find nothing."""
+    found = environ.get("RUFF", on_path)
+    return str(root / found) if found else ""
+
+
 class CheckCopy(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -86,9 +93,7 @@ class CheckCopy(unittest.TestCase):
             path = self.uv_folder + os.pathsep + path
         env = {"PATH": path, "PYTHON": python or sys.executable, "TMPDIR": str(self.scratch),
                "UV_STAND_IN_LOG": str(self.uv_log)}
-        if "RUFF" in os.environ:
-            # The copy runs from its own folder, where a relative RUFF would name nothing.
-            env["RUFF"] = str(ROOT / os.environ["RUFF"])
+        env["RUFF"] = ruff_for_the_copy(os.environ, shutil.which("ruff"), ROOT)
         env.update(extra or {})
         if one_python:
             env["FELL_CHECK_ONE_PYTHON"] = "1"

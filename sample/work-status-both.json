@@ -26,7 +26,8 @@
       "number": 5017,
       "title": "Choose the label font",
       "labels": ["ready"],
-      "lines": ["written and checked; waiting for a release line"],
+      "lines": ["written and checked; waiting for a release line",
+        "scripts/start-builder --release --model sample-model-x 5017"],
       "since": "2031-03-05T08:00:00Z"
     },
     {

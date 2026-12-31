@@ -1,14 +1,28 @@
 {% extends "base.html" %}
 {% import "macros.html" as m %}
-{% macro links(item) -%}
+{#- The text and links of a row. `parts` is `row_parts` of the item. -#}
+{% macro detail(parts) -%}
+{% if parts.text %}<p{% if parts.sentence %} class="say"{% endif %}>{{ parts.text }}</p>{% endif %}
+{%- endmacro %}
+{% macro links(item, parts) -%}
 {% set ticket_href = item.ticket_url|safe_link %}
-<p class="links">{% if ticket_href %}<a href="{{ ticket_href }}">Ticket {{ item.ticket_number }} ↗</a>{% endif %}{% for pr in item.prs %}{% set href = pr.url|safe_link %}<span class="pull">{% if href %}<a href="{{ href }}">PR {{ pr.number }} ↗</a>{% else %}PR {{ pr.number }}{% endif %} {{ pr.state }}</span>{% endfor %}{% if not item.prs %}<span>No pull request</span>{% endif %}{% for label in item.labels %}<span class="tag">{{ label }}</span>{% endfor %}</p>
+<p class="links">{% if ticket_href %}<a href="{{ ticket_href }}">Ticket {{ item.ticket_number }} ↗</a>{% endif %}{% for pr in item.prs %}{% set href = pr.url|safe_link %}<span class="pull">{% if href %}<a href="{{ href }}">PR {{ pr.number }} ↗</a>{% else %}PR {{ pr.number }}{% endif %} {{ m.pull_words(pr, repo) }}</span>{% endfor %}{% if not item.prs %}{% if parts.pull_url %}{% set own = parts.pull_url|safe_link %}<span class="pull">{% if own %}<a href="{{ own }}">{{ item.number_label }} ↗</a>{% else %}{{ item.number_label }}{% endif %}{% set other = parts.pull_url.split("/")[3:5]|join("/")|other_repository(repo) %}{% if other %} in {{ other }}{% endif %}</span><span>No ticket found</span>{% else %}<span>No pull request</span>{% endif %}{% endif %}{% for label in item.labels %}<span class="tag">{{ label }}</span>{% endfor %}</p>
+{%- endmacro %}
+{#- The one action a row offers: a button that goes somewhere, or a command to copy. -#}
+{% macro action(item, parts) -%}
+{% set number = item.ticket_number|string|ticket_number %}
+{% set pull = parts.pull_url|safe_link %}
+{% if parts.command %}<div class="do"><div class="cmd"><span>Release it in a terminal</span><div><code>{{ parts.command }}</code><button type="button" data-copy aria-label="Copy the command that releases {{ item.number_label }}">Copy</button></div></div></div>
+{% elif parts.action == "answer" and number is not none %}<div class="do"><a class="btn" href="/ticket/{{ number }}">Read and answer</a></div>
+{% elif parts.action in ("merge", "open") and pull %}<div class="do"><a class="btn" href="{{ pull }}">{{ "Merge" if parts.action == "merge" else "Open" }} on GitHub ↗</a></div>
+{% endif %}
 {%- endmacro %}
 {% block title %}Now{% endblock %}
 {% block read %}
 <div class="read {{ {'fresh': 'ok', 'failed': 'failed'}.get(view.read_state, 'stale') }}" role="status">{{ m.feed_line("Work", view.read_state, view.read_at, view.attempt_at, view.read_age, view.problem, view.not_read) }}</div>
 {% endblock %}
 {% block main %}
+{% set has = namespace(command=false) %}
 <p class="small"><a href="/answers">{{ answers_notice }}</a></p>
 {% if result %}
 <p class="result" role="status">{% if result.kind == "failed" %}The recheck did not give a fresh read. Nothing is named as dropped off.{% elif result.kind == "partial" %}Checked at {{ result.at }}, in part. Nothing is named as dropped off.{% elif result.kind == "dropped" %}Checked at {{ result.at }}. Dropped off: {% for row in result.dropped %}{{ row.label }} {{ row.title }}{% if row.listed %} (listed below){% endif %}{% if not loop.last %}; {% endif %}{% endfor %}.{% else %}Checked at {{ result.at }}. Nothing dropped off.{% endif %}</p>
@@ -35,8 +49,10 @@
 </div>
 <ol class="needs">
 {% for item in view["items"] %}
-<li class="need"><div class="age">{% if item.wait_text is none %}<b class="none">No time given</b><span class="wait"></span>{% else %}<b>{{ item.wait_text }}</b><span class="wait"><i style="width: {{ item.wait_percent }}%"></i></span><span class="small">since {{ item.since[:10] }} {{ item.since[11:16] }} UTC</span>{% endif %}</div>
-<div class="what"><p class="kind say">{{ item.kind }}</p><h2>{{ m.ticket_link(item.ticket_number, item.title) }} <span class="num">{{ item.number_label }}</span></h2>{% if item.lines %}<p class="say">{{ item.lines|join("; ") }}</p>{% endif %}{{ links(item) }}</div></li>
+{% set parts = item|row_parts(repo) %}{% if parts.command %}{% set has.command = true %}{% endif %}
+<li class="need"><div class="age">{% if item.wait_text is none %}<b class="none">No time given</b><span class="wait"></span>{% else %}<b>{{ item.wait_text }}</b><span class="wait"><i style="width: {{ item.wait_percent }}%"></i></span><span class="small">since {{ item.since|since_text(view.read_at) }}</span>{% endif %}</div>
+<div class="what"><p class="kind say">{{ item.kind }}</p><h2>{{ m.ticket_link(item.ticket_number, item.title) }} <span class="num">{{ item.number_label }}</span></h2>{{ detail(parts) }}{{ links(item, parts) }}</div>
+{{ action(item, parts) }}</li>
 {% endfor %}
 </ol>
 {% endif %}
@@ -44,12 +60,30 @@
 <section class="others"><h2>Listed, not waiting on you</h2>
 <ul>
 {% for item in view.others %}
-<li class="what"><p class="kind say">{{ item.kind }}</p><h3>{{ m.ticket_link(item.ticket_number, item.title) }} <span class="num">{{ item.number_label }}</span></h3>{% if item.lines %}<p class="say">{{ item.lines|join("; ") }}</p>{% endif %}{{ links(item) }}</li>
+{% set parts = item|row_parts(repo, acts=false) %}
+<li class="what"><p class="kind say">{{ item.kind }}</p><h3>{{ m.ticket_link(item.ticket_number, item.title) }} <span class="num">{{ item.number_label }}</span></h3>{{ detail(parts) }}{{ links(item, parts) }}</li>
 {% endfor %}
 </ul>
 </section>
 {% endif %}
 {% if view.notes or view.not_listed %}
 <div class="foot">{% for note in view.notes %}<p><b class="say">{{ note.kind }}</b>{% for line in note.lines %}<span class="small say">{{ line }}</span>{% endfor %}</p>{% endfor %}{% if view.not_listed %}<p class="small say">{{ view.not_listed }}</p>{% endif %}</div>
+{% endif %}
+{% if has.command %}
+{#- Copying: the clipboard when the page may use it, else (plain HTTP) by selecting the command. -#}
+<script>
+document.addEventListener("click", async event => {
+  const button = event.target.closest("[data-copy]");
+  if (!button) return;
+  const code = button.previousElementSibling;
+  let copied = false;
+  try { await navigator.clipboard.writeText(code.textContent); copied = true; } catch (error) {
+    getSelection().selectAllChildren(code);
+    copied = document.execCommand("copy");
+  }
+  button.textContent = copied ? "Copied" : "Selected";
+  setTimeout(() => { button.textContent = "Copy"; }, 1500);
+});
+</script>
 {% endif %}
 {% endblock %}

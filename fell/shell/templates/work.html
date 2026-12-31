@@ -18,7 +18,7 @@
 </div>
 {% endif %}
 <div class="work">
-{% for lane in view.lanes %}{{ m.lane(lane.title, lane.status, lane.done, lane.counted, lane.rows) }}{% endfor %}
-{% if view.loose %}{{ m.lane("Not in a lane", none, none, none, view.loose) }}{% endif %}
+{% for lane in view.lanes %}{{ m.lane(lane.title, lane.status, lane.done, lane.counted, lane.rows, repo) }}{% endfor %}
+{% if view.loose %}{{ m.lane("Not in a lane", none, none, none, view.loose, repo) }}{% endif %}
 </div>
 {% endblock %}

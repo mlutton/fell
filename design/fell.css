@@ -8,7 +8,7 @@
   container-type:inline-size;background:var(--ground);color:var(--ink);min-height:100%;
   border-top:2px solid var(--frame);
   font:400 15px/1.5 Manrope,"Helvetica Neue",Arial,sans-serif;
-  font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
+  font-variant-numeric:tabular-nums;font-variant-ligatures:no-common-ligatures;-webkit-font-smoothing:antialiased}
 .fell[data-theme=dark]{
   --ground:#100820;--raise:#150a28;--line:#1e1030;--thread:#6a8fa8;--ink:#f5f5f5;--ink-2:#8bafc4;
   --title:#f5f5f5;--label:#4b9cd3;--frame:#4b9cd3;--link:#4b9cd3;--link-ink:#100820;
@@ -55,7 +55,7 @@
 .cmd{display:flex;flex-direction:column;gap:5px}
 .cmd>span{font-size:14px;color:var(--ink-2)}
 .cmd div{display:flex;align-items:stretch;border:1px solid var(--thread);border-radius:var(--r);background:var(--raise)}
-.cmd code{flex:1;padding:9px 11px;font:13.5px/1.45 ui-monospace,"SF Mono","Cascadia Mono","DejaVu Sans Mono",monospace;overflow-x:auto;white-space:nowrap}
+.cmd code{flex:1;user-select:all;padding:9px 11px;font:13.5px/1.45 ui-monospace,"SF Mono","Cascadia Mono","DejaVu Sans Mono",monospace;overflow-x:auto;white-space:nowrap}
 .fell .cmd button{border:0;border-left:1px solid var(--line);background:transparent;color:var(--link);font:inherit;font-size:14px;font-weight:600;padding:0 12px;min-height:40px;cursor:pointer}
 
 /* Now */
@@ -69,6 +69,7 @@
 .need:first-child .wait i{background:var(--signal)}
 .what{display:flex;flex-direction:column;gap:3px}
 .kind{font-size:14px;font-weight:600;color:var(--label)}
+.fell .what h2{color:var(--ink)}
 .fell .what h2 a{color:var(--ink);text-decoration:none}
 .fell .what h2 a:hover{text-decoration:underline}
 .links{display:flex;align-items:center;flex-wrap:wrap;gap:2px 16px;margin-top:4px;font-size:14px;color:var(--ink-2)}
@@ -126,7 +127,7 @@
 .t :is(th,td):last-child{padding-right:0}
 .t tbody th a{font-weight:600;color:var(--ink);text-decoration:none}
 .fell .t tbody th a:hover{text-decoration:underline}
-.t .num{display:block;font-size:14px;white-space:normal}
+.t .num{font-size:14px;white-space:normal}
 
 /* Ticket */
 .crumb{font-size:14px}

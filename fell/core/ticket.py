@@ -2,7 +2,7 @@
 
 from fell.core.access import safe_url
 from fell.core.picture import NOT_JSON, STALE_SECONDS
-from fell.core.screens import PR_SECTIONS, age_text, plan_mark, ticket_url, time_text
+from fell.core.screens import PR_SECTIONS, age_text, plan_mark, ticket_url, time_text, wait_text
 from fell.core.shapes import DIGITS, KIND_TICKET, parse_time, shape_problems
 from fell.core.source import GOOD_EXITS
 
@@ -126,7 +126,7 @@ def _question_view(question, now):
         return None
     if question["answered"]:
         return {"answered": True, "answer_url": question["answer_url"]}
-    return {**question, "age": age_text(now - parse_time(question["created"]))}
+    return {**question, "age": wait_text(now - parse_time(question["created"]))}
 
 
 def _join_words(rows, label):
@@ -167,6 +167,7 @@ def ticket_view(read, last_good, plan_row, need_row, now, *, number=None):
         "attempt_at": time_text(now), "problem": problem, "good_read": good_read,
         "read_refused": read is None,
         "not_read": value["not_read"] if value is not None else [],
+        "repo": value["repo"] if value is not None else None,
         "number": value["number"] if value is not None else number,
         "ticket": ticket, "ticket_url": github,
         "question": _question_view(value["question"], now) if value is not None else None,

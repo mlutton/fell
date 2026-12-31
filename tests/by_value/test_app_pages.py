@@ -79,7 +79,7 @@ def text_of(page):
 class TheRealSample(Variants):
     def test_ticket_links_follow_the_order_of_now_items_and_work_rows(self):
         for page, expected in (
-            ("now", ["5012", "5017", "5011", "5021", "5013"]),
+            ("now", ["5012", "5012", "5017", "5011", "5021", "5013"]),
             ("work", ["5011", "5012", "5013", "5016", "5017", "5018", "5021", "5022"]),
         ):
             with self.subTest(page=page):
@@ -171,7 +171,7 @@ class VariantsOfNow(Variants):
 
         page = self.get("now", self.folder(unmatch_pull))
         self.assertRegex(page, r'<h2>Import the seed list from a spreadsheet\s+<span class="num">PR 5041</span>')
-        self.assertEqual(re.findall(r'href="/ticket/(\d+)"', page), ["5012", "5017", "5021", "5013"])
+        self.assertEqual(re.findall(r'href="/ticket/(\d+)"', page), ["5012", "5012", "5017", "5021", "5013"])
 
     def clear_needs(self, manifest, both, plan):
         both["needs"] = []

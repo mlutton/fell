@@ -85,7 +85,7 @@
 .fell .others h3 a{color:var(--ink);text-decoration:none}
 .fell .others h3 a:hover{text-decoration:underline}
 
-/* a field a screen needs that the data does not hold yet: open warp, nothing woven */
+/* a field a screen needs that the data does not hold yet */
 .slot{display:block;padding:9px 12px;font-size:14px;color:var(--ink-2);border:1px dashed var(--thread);border-radius:var(--r)}
 .slot.tall{padding:16px 16px 60px}
 .foot{display:flex;flex-direction:column;gap:3px;padding-top:15px}
@@ -100,21 +100,21 @@
 .fell .clear.ok h1{color:var(--hero)}
 .clear .sub::before{content:"";display:block;width:260px;height:1px;background:var(--thread);margin-bottom:20px}
 
-/* state marks: part woven = under way, woven = done, open warp = blocked, dashed = not started, filled = waits on you */
+/* state marks: check = done, half-filled dot = under way, dot = blocked, dashed = not started, filled square = waits on you */
 .mark{flex:none;display:inline-block;width:13px;height:13px;margin-top:4px}
-.mark.done{background:repeating-linear-gradient(0deg,var(--ink) 0 2px,transparent 2px 3.67px)}
-.mark.moving{background:repeating-linear-gradient(180deg,var(--ink) 0 2px,transparent 2px 3.67px) 0 0/100% 6px no-repeat,repeating-linear-gradient(90deg,var(--thread) 0 1.5px,transparent 1.5px 3.83px) 0 100%/100% 7px no-repeat}
+.mark.done{background:var(--ink);clip-path:polygon(0 54%,14% 40%,37% 63%,86% 12%,100% 26%,37% 90%)}
+.mark.moving{border:1.5px solid var(--ink);border-radius:50%;background:linear-gradient(90deg,var(--ink) 50%,transparent 50%)}
 .mark.you{background:var(--label)}
-.mark.blocked{background:repeating-linear-gradient(90deg,var(--thread) 0 1.5px,transparent 1.5px 3.83px)}
+.mark.blocked{background:radial-gradient(circle,var(--thread) 3px,transparent 3.5px)}
 .mark.none{border:1.5px dashed var(--thread)}
 .state{display:flex;gap:9px}
 .state b{font-weight:600;display:block}.state b::first-letter{text-transform:uppercase}
 .state span span{display:block;font-size:14px;color:var(--ink-2)}
 
-/* progress as cloth */
-.cloth{display:inline-flex;gap:2px;vertical-align:-2px}
-.cloth i{width:20px;height:13px;background:repeating-linear-gradient(90deg,var(--thread) 0 1px,transparent 1px 4px)}
-.cloth i.on{background:repeating-linear-gradient(0deg,var(--ink) 0 2px,transparent 2px 3.67px)}
+/* progress, one mark a ticket: check = done, dot = not done */
+.cloth{display:inline-flex;flex-wrap:wrap;gap:3px;vertical-align:-2px}
+.cloth i{flex:none;width:13px;height:13px;background:radial-gradient(circle,var(--thread) 3px,transparent 3.5px)}
+.cloth i.on{background:var(--ink);clip-path:polygon(0 54%,14% 40%,37% 63%,86% 12%,100% 26%,37% 90%)}
 
 /* tables */
 .lane{margin-top:30px}

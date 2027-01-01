@@ -5,6 +5,7 @@ import ctypes
 import io
 import json
 import os
+import secrets
 import signal
 import subprocess
 import sys
@@ -114,6 +115,9 @@ sys.exit({exit_code})
             self.assertIn(SCOPE, response.get_data(as_text=True))
 
         err = io.StringIO()
+        secret_file = self.checkout / "post-secret"
+        secret_file.write_text(secrets.token_urlsafe(24), encoding="ascii")
+        self.env["FELL_SECRET_FILE"] = str(secret_file)
         with patch.dict(os.environ, self.env, clear=True), patch.object(app, "start_poller"):
             self.assertEqual(app.main(["serve"], self.env, io.StringIO(), err, run=exercise), 0)
         self.assertEqual(err.getvalue(), "")

@@ -11,8 +11,11 @@ Settings (the environment): `FELL_SOURCE` is `sample` or `home` (`fell.core.sour
 `FELL_HOME_CHECKOUT` is the folder of a Home checkout, required for `home` and ignored for `sample`;
 `FELL_PORT` is a whole number from 1024 to 65535, 8420 when unset; `FELL_REMOTE_HOST` (one DNS name, with
 `:<port>` unless that is 80) lets a forwarded request for that host read and answer through a plain-HTTP
-proxy on this machine, such as `tailscale serve --http`. Fell checks no caller. It does not start while
-`FELL_REMOTE_DEVICES` is set.
+proxy on this machine, such as `tailscale serve --http`. It does not start while `FELL_REMOTE_DEVICES`
+is set.
+
+Posts require a secret in home mode. Set `FELL_SECRET_FILE` to an absolute path and give each browser
+the secret at `/key`. Reading and sample mode need none.
 
 The shell here only gathers facts and acts: the decisions are `fell.core.screens` (what each screen
 shows), `fell.core.picture` (what is kept and how fresh it is) and `fell.core.access` (who may
@@ -33,7 +36,7 @@ answer log are read on request.
 `POST /now/recheck`, the Recheck now button, reads the feeds again and renders Now with what dropped
 off. `fell.core.recheck` decides whether a request may start a read and whether one is needed. It
 shares one `ReadGate` with the regular poller. It runs the regular commands and writes nothing.
-It has no token or cookie: it needs the page's own `Origin`.
+It needs the page's own `Origin`.
 
 SIGINT, SIGTERM and SIGHUP stop `serve` and `page`, unless the signal was ignored when Fell started.
 A running ticket read is killed at once, with its process group, and no ticket read or answer command
@@ -50,6 +53,7 @@ framing. Exit codes:
 
 - 0: ok, and `serve` stopped by a signal
 - 1: FELL_SOURCE is unset or not allowed; `home` without FELL_HOME_CHECKOUT; FELL_PORT is bad;
+  FELL_SECRET_FILE is relative, unreadable, irregular or has invalid content;
   FELL_REMOTE_HOST is bad or FELL_REMOTE_DEVICES is set; the port cannot be listened on (one line on standard error)
 - 2: the sample cannot be read (one line on standard error)
 - 3: usage
@@ -60,6 +64,7 @@ import base64
 import os
 import secrets
 import signal
+import stat
 import sys
 import threading
 import time
@@ -68,7 +73,10 @@ from pathlib import Path
 from flask import Flask, Response, abort, g, redirect, render_template, request
 from werkzeug.serving import WSGIRequestHandler, make_server
 
-from fell.core.access import admitted, remote_of, safe_url
+from fell.core.access import (
+    NO_SECRET, admitted, form_notice, from_page, key_notice, one_value, post_allowed, refusal_line, remote_of,
+    safe_url, secret_file_path, secret_from_bytes,
+)
 from fell.core.answer import (
     answer_failure, answer_may_have_posted, answer_result, decide_and_spend, needs_new_browser, remember_token,
     repeated_fields,
@@ -94,6 +102,11 @@ DESIGN = Path(__file__).resolve().parents[2] / "design"
 HOST = "127.0.0.1"
 DEFAULT_PORT = 8420
 ANSWER_BODY_BYTES = 130000
+KEY_PATH = "/key"
+KEY_COOKIE = "fell_key"
+KEY_BODY_BYTES = 1024
+KEY_COOKIE_SECONDS = 31536000
+SECRET_FILE_BYTES = 1025
 RECHECK_PATH = "/now/recheck"
 RECHECK_REFUSED = "Nothing was read: the request did not come from this page."
 TICKET_RUN_SECONDS = 60
@@ -235,7 +248,8 @@ def screens(kept, now):
     return now_screen, work_screen, checkout_line(commit, behind), picture
 
 
-def render_screen(name, kept, now, *, answers_notice=None, can_recheck=False, rechecked=None):
+def render_screen(name, kept, now, *, answers_notice=None, can_recheck=False, rechecked=None,
+                  post_notice=None, give_secret=False):
     """The HTML of the screen `name` (`now` or `work`); needs an application context. `rechecked` is
     `(success, rows seen)` for the page after a press: its result line comes from the view shown."""
     now_screen, work_screen, line, picture = screens(kept, now)
@@ -247,7 +261,8 @@ def render_screen(name, kept, now, *, answers_notice=None, can_recheck=False, re
     result = None if rechecked is None else recheck_result(rechecked[0], now_screen, rechecked[1])
     return render_template(f"{name}.html", page=name, view=view, nav_count=now_screen["count"], checkout=line,
                            repo=good[3]["repo"] if good is not None else None,
-                           answers_notice=answers_notice, can_recheck=can_recheck, result=result, cost=cost)
+                           answers_notice=answers_notice, can_recheck=can_recheck, result=result, cost=cost,
+                           post_notice=post_notice, give_secret=give_secret)
 
 
 def _unread_ticket(number):
@@ -269,7 +284,7 @@ def _host_as_sent():
 
 
 def create_app(port, kept, clock, design=DESIGN, *, read_ticket=_unread_ticket,
-               source=SOURCE_SAMPLE, run_answer=None, read_log=_missing_log, remote=None, recheck=None):
+               source=SOURCE_SAMPLE, run_answer=None, read_log=_missing_log, remote=None, recheck=None, secret=None):
     """The Flask app for `port` with a clock in whole seconds and readers for tickets and the log.
     `remote` is `None` or the host from `remote_of`. `recheck` is `None`, for no button, or a callable
     with no argument that reads the feeds again and returns whether the read was kept."""
@@ -288,15 +303,21 @@ def create_app(port, kept, clock, design=DESIGN, *, read_ticket=_unread_ticket,
     def admits(host):
         return admitted(host, port, remote, *(request.headers.get(name) for name in FORWARDING_HEADERS))
 
+    def has_key():
+        return post_allowed(source, secret, one_value(request.cookies.getlist(KEY_COOKIE)))
+
     @app.before_request
     def only_admitted():
         # `request.host` falls back to the bind address when the header is missing.
         if not admits(request.headers.get("Host")):
             return Response("", status=403)
         # The path too: a method the recheck route does not take has no endpoint.
-        sends_as_sent = request.endpoint in ("ticket_page", "ticket_answer") or request.path == RECHECK_PATH
+        sends_as_sent = request.endpoint in ("ticket_page", "ticket_answer") or request.path in (RECHECK_PATH, KEY_PATH)
         if sends_as_sent and not admits(_host_as_sent()):
             return Response("", status=403)
+        requires_key = request.method == "POST" and request.endpoint not in (None, "give_key")
+        if requires_key and not has_key():
+            return Response(refusal_line(secret) + "\n", status=403, mimetype="text/plain")
         return None
 
     @app.after_request
@@ -315,11 +336,39 @@ def create_app(port, kept, clock, design=DESIGN, *, read_ticket=_unread_ticket,
     def root():
         return redirect("/now")
 
+    @app.get(KEY_PATH)
+    def key_page():
+        now_screen, _, line, _ = screens(kept, clock())
+        return render_template("key.html", notice=key_notice(source, secret), nav_count=now_screen["count"],
+                               checkout=line)
+
+    @app.post(KEY_PATH)
+    def give_key():
+        notice = key_notice(source, secret)
+        if notice is not None:
+            return Response(notice + "\n", status=403, mimetype="text/plain")
+        if not from_page(_header_values("Origin"), _header_values("Sec-Fetch-Site"),
+                         _host_as_sent(), origin_required=True):
+            return Response("The secret was refused: the request did not come from this page.\n",
+                            status=403, mimetype="text/plain")
+        if request.mimetype != "application/x-www-form-urlencoded":
+            abort(415)
+        # A body without a declared length needs one byte to detect overflow.
+        request.max_content_length = KEY_BODY_BYTES + (request.content_length is None)
+        if len(request.get_data()) > KEY_BODY_BYTES:
+            abort(413)
+        if not post_allowed(source, secret, one_value(request.form.getlist("secret"))):
+            return Response("Fell did not receive the right secret.\n", status=403, mimetype="text/plain")
+        response = redirect("/now", code=303)
+        response.set_cookie(KEY_COOKIE, secret, max_age=KEY_COOKIE_SECONDS, httponly=True, samesite="Lax", path="/")
+        return response
+
     def render_now(rechecked=None):
         now = clock()
         view = answer_log_view(read_log(), request.cookies.get(ANSWERS_SEEN_COOKIE), now)
+        notice = form_notice(secret) if recheck is not None and not has_key() else None
         return render_screen("now", kept, now, answers_notice=view["notice"], can_recheck=recheck is not None,
-                             rechecked=rechecked)
+                             rechecked=rechecked, post_notice=notice, give_secret=bool(secret))
 
     @app.get("/now")
     def now_page():
@@ -371,7 +420,8 @@ def create_app(port, kept, clock, design=DESIGN, *, read_ticket=_unread_ticket,
         if answer is None:
             answer = {}
         token = None
-        if answer.get("kind") != "posted":
+        notice = None if has_key() else form_notice(secret)
+        if answer.get("kind") != "posted" and notice is None:
             browser = request.cookies.get(BROWSER_COOKIE)
             if needs_new_browser(browser):
                 browser = g.new_browser = g.get("new_browser") or secrets.token_urlsafe(TOKEN_RANDOM_BYTES)
@@ -386,6 +436,7 @@ def create_app(port, kept, clock, design=DESIGN, *, read_ticket=_unread_ticket,
             nav_count=now_screen["count"], checkout=line,
             answer=answer, token=token, sample_answer=source == SOURCE_SAMPLE,
             cost=ticket_cost(picture[KIND_COST], requested),
+            post_notice=notice, give_secret=bool(secret),
         )
         if token is not None:
             with token_lock:
@@ -482,6 +533,22 @@ def create_app(port, kept, clock, design=DESIGN, *, read_ticket=_unread_ticket,
 
 
 class FellRequestHandler(WSGIRequestHandler):
+    def log_request(self, code="-", size="-"):
+        # Log the path without query values.
+        path = getattr(self, "path", None)
+        if path is None:
+            self.log("info", "HTTP request %s %s", code, size)
+        else:
+            try:
+                self.path = path.partition("?")[0]
+                super().log_request(code, size)
+            finally:
+                self.path = path
+
+    def send_error(self, code, message=None, explain=None):
+        # HTTP parsing errors use the status text, without echoing the request line.
+        super().send_error(code)
+
     def make_environ(self):
         environ = super().make_environ()
         # Werkzeug uses an absolute request target's authority as HTTP_HOST.
@@ -505,6 +572,27 @@ def _read_sample(env):
     reads = read_all(env, run_command, "")
     manifest = read_json(os.path.join(sample_folder(env), "reads.json"), "reads.json")
     return reads, parse_time(manifest["now"])
+
+
+def _load_secret(source, path):
+    path, problem = secret_file_path(source, path)
+    if path is None:
+        return None, problem
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return None, None
+    except OSError:
+        return None, "Fell did not start: FELL_SECRET_FILE could not be opened."
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return None, "Fell did not start: FELL_SECRET_FILE must be a regular file."
+        with open(fd, "rb", buffering=0, closefd=False) as stream:
+            return secret_from_bytes(stream.read(SECRET_FILE_BYTES))
+    except OSError:
+        return None, "Fell did not start: FELL_SECRET_FILE could not be read."
+    finally:
+        os.close(fd)
 
 
 def main(argv, env, out, err, run=run_server):
@@ -572,6 +660,12 @@ def main(argv, env, out, err, run=run_server):
 
 def _run_command_line(argv, env, out, err, run, source, port, remote, checkout, ticket_page, stops):
     """The work of one checked command line, run while `main` holds the stop handlers."""
+    secret, problem = _load_secret(source, env.get("FELL_SECRET_FILE"))
+    if problem is not None:
+        _say(err, f"fell: {problem}")
+        return EXIT_SETTING
+    if argv == ["serve"] and source == SOURCE_HOME and secret is None:
+        _say(err, f"fell: {NO_SECRET}")
     kept = Kept()
     poll = None
     run_answer = None
@@ -614,7 +708,7 @@ def _run_command_line(argv, env, out, err, run, source, port, remote, checkout, 
     folder = log_folder(env, source)
     app = create_app(port, kept, clock, read_ticket=read_ticket, source=source, run_answer=run_answer,
                      read_log=lambda: read_answer_log(folder), remote=remote,
-                     recheck=lambda: gate.read(by_press=True))
+                     recheck=lambda: gate.read(by_press=True), secret=secret)
     if argv[0] == "page":
         if poll is not None:
             poll()

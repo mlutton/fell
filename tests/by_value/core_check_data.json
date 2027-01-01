@@ -19,6 +19,9 @@
   "allowed_names": {
     "collections.abc": [
       "Mapping"
+    ],
+    "hmac": [
+      "compare_digest"
     ]
   },
   "builtins_allowed": [

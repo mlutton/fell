@@ -4,6 +4,7 @@ sample it changes."""
 
 import html
 import io
+import secrets
 import json
 import re
 import shutil
@@ -361,10 +362,16 @@ class RecheckSharesThePollersRead(unittest.TestCase):
         state = tempfile.TemporaryDirectory()
         self.addCleanup(state.cleanup)
         env = {"FELL_SOURCE": "home", "FELL_HOME_CHECKOUT": "/a/checkout", "FELL_STATE_DIR": state.name}
+        secret = secrets.token_urlsafe(24)
+        secret_file = Path(state.name) / "post-secret"
+        secret_file.write_text(secret, encoding="ascii")
+        env["FELL_SECRET_FILE"] = str(secret_file)
         polls, statuses = [], []
 
         def run(app, host, port):
-            response = app.test_client().post(
+            client = app.test_client()
+            client.set_cookie("fell_key", secret, domain="127.0.0.1")
+            response = client.post(
                 "/now/recheck", data="", content_type=FORM,
                 headers={"Host": f"127.0.0.1:{port}", "Origin": f"http://127.0.0.1:{port}"})
             statuses.append(response.status_code)

@@ -3,6 +3,8 @@ form carried, and which items dropped off. All pure: the times of asking and of 
 arguments, in seconds of a clock that never goes back, and nothing here reads a clock, a request or a file.
 """
 
+from fell.core.access import from_page
+
 RECHECK_REUSE_SECONDS = 10
 
 PULL_REQUEST_PREFIX = "PR "
@@ -23,9 +25,7 @@ def needs_read(started, by_press, asked):
 def recheck_allowed(origins, fetch_sites, host):
     """Whether a press may start a read: exactly one `Origin`, the same string as `http://` and the `Host`
     as sent, and `Sec-Fetch-Site` absent or exactly `same-origin`. The values of each header are a tuple."""
-    if not isinstance(host, str) or host == "":
-        return False
-    return origins == (f"http://{host}",) and fetch_sites in ((), ("same-origin",))
+    return from_page(origins, fetch_sites, host, origin_required=True)
 
 
 def _number_of(label):

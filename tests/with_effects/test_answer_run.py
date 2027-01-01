@@ -3,6 +3,7 @@
 import ctypes
 import json
 import os
+import secrets
 import signal
 import sys
 import tempfile
@@ -161,11 +162,14 @@ class AnswerSpend(unittest.TestCase):
             calls.append((number, text))
             return "exited", 0, "https://github.com/sample-org/sample-home/issues/5012#comment", ""
 
+        secret = secrets.token_urlsafe(24)
         lock = AtUnlock()
         kept = app.Kept()
         with patch.object(app, "threading", SimpleNamespace(Lock=iter([AtUnlock(), lock]).__next__)):
-            flask_app = app.create_app(8420, kept, lambda: 0, source="home", run_answer=run_answer)
+            flask_app = app.create_app(8420, kept, lambda: 0, source="home", run_answer=run_answer, secret=secret)
         first, second = flask_app.test_client(), flask_app.test_client()
+        for client in (first, second):
+            client.set_cookie("fell_key", secret)
         host = {"Host": "localhost:8420"}
         page = first.get("/ticket/5012", headers=host).get_data(as_text=True)
         token = page.split('name="token" value="', 1)[1].split('"', 1)[0]

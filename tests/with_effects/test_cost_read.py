@@ -3,6 +3,7 @@
 import io
 import json
 import os
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -89,13 +90,19 @@ class HomeCostRead(unittest.TestCase):
 
     def test_recheck_still_reads_only_the_regular_feeds(self):
         commands = []
+        secret = secrets.token_urlsafe(24)
+        secret_file = self.checkout / "post-secret"
+        secret_file.write_text(secret, encoding="ascii")
+        self.env["FELL_SECRET_FILE"] = str(secret_file)
 
         def read(argv, **kwargs):
             commands.append(tuple(argv[1:]))
             return 1, None
 
         def serve(flask_app, host, port):
-            response = flask_app.test_client().post(
+            client = flask_app.test_client()
+            client.set_cookie("fell_key", secret)
+            response = client.post(
                 "/now/recheck", data="", content_type="application/x-www-form-urlencoded",
                 headers={"Host": f"localhost:{port}", "Origin": f"http://localhost:{port}"},
             )

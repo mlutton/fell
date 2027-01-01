@@ -6,6 +6,8 @@
 {% if href %}<p><a href="{{ href }}">See the comment on ticket {{ view.number }} ↗</a></p>{% endif %}
 <p class="small">The ticket details above are from the latest read available to Fell.</p>
 </section>
+{% elif post_notice %}
+<p>{{ post_notice }}{% if give_secret %} <a href="/key">Give the secret</a>.{% endif %}</p>
 {% else %}
 <form method="post" action="/ticket/{{ view.number }}/answer" class="answer">
 {% if answer.kind == "show" %}

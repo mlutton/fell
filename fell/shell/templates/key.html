@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Post secret{% endblock %}
+{% block main %}
+<h1>Post secret</h1>
+{% if notice %}
+<p>{{ notice }}</p>
+{% else %}
+<form class="answer" method="post" action="/key">
+<label for="secret">Secret</label>
+<input id="secret" type="password" name="secret" required>
+<button class="btn" type="submit">Give the secret</button>
+</form>
+{% endif %}
+{% endblock %}

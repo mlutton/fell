@@ -54,7 +54,8 @@ framing. Exit codes:
 - 0: ok, and `serve` stopped by a signal
 - 1: FELL_SOURCE is unset or not allowed; `home` without FELL_HOME_CHECKOUT; FELL_PORT is bad;
   FELL_SECRET_FILE is relative, unreadable, irregular or has invalid content;
-  FELL_REMOTE_HOST is bad or FELL_REMOTE_DEVICES is set; the port cannot be listened on (one line on standard error)
+  FELL_REMOTE_HOST is bad or FELL_REMOTE_DEVICES is set; the port cannot be listened on (one line on standard error; `serve` with no secret held has
+  said first that posts are refused)
 - 2: the sample cannot be read (one line on standard error)
 - 3: usage
 - 4: `page` was stopped by a signal
@@ -74,8 +75,8 @@ from flask import Flask, Response, abort, g, redirect, render_template, request
 from werkzeug.serving import WSGIRequestHandler, make_server
 
 from fell.core.access import (
-    NO_SECRET, admitted, form_notice, from_page, key_notice, one_value, post_allowed, refusal_line, remote_of,
-    safe_url, secret_file_path, secret_from_bytes,
+    NO_SECRET, admitted, form_notice, from_page, key_notice, needs_secret, one_value, post_allowed, refusal_line,
+    remote_of, safe_url, secret_file_path, secret_from_bytes,
 )
 from fell.core.answer import (
     answer_failure, answer_may_have_posted, answer_result, decide_and_spend, needs_new_browser, remember_token,
@@ -315,8 +316,7 @@ def create_app(port, kept, clock, design=DESIGN, *, read_ticket=_unread_ticket,
         sends_as_sent = request.endpoint in ("ticket_page", "ticket_answer") or request.path in (RECHECK_PATH, KEY_PATH)
         if sends_as_sent and not admits(_host_as_sent()):
             return Response("", status=403)
-        requires_key = request.method == "POST" and request.endpoint not in (None, "give_key")
-        if requires_key and not has_key():
+        if needs_secret(request.method, request.endpoint) and not has_key():
             return Response(refusal_line(secret) + "\n", status=403, mimetype="text/plain")
         return None
 

@@ -6,9 +6,11 @@ import re
 import secrets
 import unittest
 from types import SimpleNamespace
+from unittest import mock
 from urllib.parse import urlencode
 
 from fell.core import access
+from fell.shell import app as shell
 from fell.shell.app import RAW_HOST_HEADER, FellRequestHandler, Kept, create_app
 
 HOST = "localhost:8420"
@@ -55,6 +57,14 @@ class CoreTests(unittest.TestCase):
         ):
             with self.subTest(source=source, given=given):
                 self.assertIs(access.post_allowed(source, secret, given), expected)
+
+    def test_which_requests_need_the_secret(self):
+        for method, endpoint, expected in (
+            ("POST", "ticket_answer", True), ("POST", "now_recheck", True), ("POST", "a_new_route", True),
+            ("POST", "give_key", False), ("POST", None, False), ("GET", "ticket_page", False),
+        ):
+            with self.subTest(method=method, endpoint=endpoint):
+                self.assertIs(access.needs_secret(method, endpoint), expected)
 
     def test_refusal_lines(self):
         held = secrets.token_urlsafe(24)
@@ -281,13 +291,25 @@ class RequestTests(unittest.TestCase):
                     self.assertEqual(f'action="{action}"' in html, shows_form)
                     if not shows_form:
                         self.assertIn('href="/key"' if held else "Fell holds no secret", html)
-        client = self.build().test_client()
-        for path in ("/now", "/work", "/answers", TICKET, KEY):
-            with self.subTest(path=path):
-                page = client.get(path, headers=HEADERS)
-                self.assertEqual(page.status_code, 200)
-                self.assertNotIn(self.secret, page.get_data(as_text=True))
-                self.assertNotIn(self.secret, str(page.headers))
+        client = self.build().test_client(use_cookies=False)
+        for key in ("", f"fell_key={self.secret}"):
+            for path in ("/now", "/work", "/answers", TICKET, KEY):
+                with self.subTest(key=bool(key), path=path):
+                    page = client.get(path, headers=HEADERS | {"Cookie": key})
+                    self.assertEqual(page.status_code, 200)
+                    self.assertNotIn(self.secret, page.get_data(as_text=True))
+                    self.assertNotIn(self.secret, str(page.headers))
+
+    def test_a_fault_in_the_secret_check_runs_nothing(self):
+        flask_app = self.build()
+        flask_app.logger.disabled = True
+        client = flask_app.test_client(use_cookies=False)
+        with mock.patch.object(shell, "post_allowed", side_effect=RuntimeError("fault"), create=True):
+            for route in (ANSWER, RECHECK):
+                with self.subTest(route=route):
+                    response = client.post(route, data="", content_type=FORM, headers=HEADERS)
+                    self.assertEqual(response.status_code, 500)
+                    self.assertEqual(self.calls, [])
 
     def test_sample_posts_pin_existing_behaviour(self):
         client = self.build(source="sample", held=False).test_client(use_cookies=False)

@@ -149,6 +149,12 @@ def key_notice(source, secret):
     return None
 
 
+def needs_secret(method, endpoint):
+    """Whether a request must carry the secret: every `POST` to a route (`endpoint` is `None` when no route
+    matched) but the one that takes the secret in its body."""
+    return method == "POST" and endpoint not in (None, "give_key")
+
+
 def form_notice(secret):
     """The line shown in place of a form to a browser that lacks the right secret."""
     return WRONG_SECRET if secret else NO_SECRET

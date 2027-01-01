@@ -9,10 +9,24 @@ import sys
 import unittest
 from pathlib import Path
 
-from check_copy import MINE, ROOT, UV_STAND_IN, CheckCopy
+from check_copy import MINE, ROOT, UV_STAND_IN, CheckCopy, ruff_for_the_copy
 
 
 class CheckCommand(CheckCopy):
+    def test_a_shell_true_call_fails_the_lint_stage(self):
+        self.small_suite("pass")
+        self.add("by_value", "test_shell.py", "import subprocess\n\ndef run():\n    subprocess.run('true', shell=True)\n")
+        done = self.run_check()
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn("S602", done.stdout)
+        self.assertTrue(done.stdout.endswith("check: failed: lint\n"), done.stdout)
+
+    def test_a_missing_ruff_stops_the_check_with_exit_2(self):
+        self.small_suite("pass")
+        done = self.run_check(extra={"RUFF": "./missing-ruff"})
+        self.assertEqual(done.returncode, 2, done.stdout)
+        self.assertTrue(done.stdout.startswith("check: could not run: lint:"), done.stdout)
+
     def test_a_core_check_file_that_is_not_found_fails_the_core_stage(self):
         tests = self.copy / "tests" / "by_value"
         (tests / "test_the_core_has_no_effects.py").rename(tests / "the_core_has_no_effects.py")
@@ -201,6 +215,20 @@ class TheRequirementsFileIsPinnedWithHashes(unittest.TestCase):
         self.assertIn('dependencies = ["flask>=3.1.3,<4"]', project)
 
 
+class TheCopyIsGivenAnAbsoluteRuff(unittest.TestCase):
+    def test_each_way_of_naming_ruff(self):
+        for named, on_path, given in (
+            ("/opt/ruff", None, "/opt/ruff"),
+            ("bin/ruff", None, "/repo/bin/ruff"),
+            (None, "/opt/ruff", "/opt/ruff"),
+            (None, "bin/ruff", "/repo/bin/ruff"),
+            ("", "/opt/ruff", ""),
+            (None, None, ""),
+        ):
+            with self.subTest(named=named, on_path=on_path):
+                self.assertEqual(ruff_for_the_copy(named, on_path, Path("/repo")), given)
+
+
 class OnePlaceNamesTheVersions(unittest.TestCase):
     def setUp(self):
         self.versions = (ROOT / "checks" / "python-versions").read_text().split()
@@ -228,6 +256,17 @@ class OnePlaceNamesTheVersions(unittest.TestCase):
         self.assertIn(f"sys.version_info >= ({floor.replace('.', ', ')})", script)
         stated = re.findall(r"Python (\d+\.\d+) or later", (ROOT / "README.md").read_text())
         self.assertEqual(stated, [floor])
+
+    def test_the_workflow_installs_pinned_ruff_before_it_runs_the_check(self):
+        requirements = ROOT / "requirements-dev.txt"
+        self.assertTrue(requirements.is_file())
+        self.assertIn("ruff==0.14.10", requirements.read_text().splitlines())
+        workflow = (ROOT / ".github" / "workflows" / "check.yml").read_text()
+        installs = [m.start() for m in re.finditer(r"run: python -m pip install -r requirements-dev\.txt", workflow)]
+        runs = [m.start() for m in re.finditer(r"run: \./checks/all\.sh", workflow)]
+        self.assertEqual(len(installs), 1)
+        self.assertEqual(len(runs), 1)
+        self.assertLess(installs[0], runs[0])
 
 
 if __name__ == "__main__":

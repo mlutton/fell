@@ -1,0 +1,4 @@
+required-version = "==0.14.10"
+
+[lint]
+select = ["D100", "S602", "S604", "S605", "TID251"]

@@ -7,7 +7,8 @@ import secrets
 import unittest
 
 from fell.shell import app
-from test_answer_page import COMPILED, URL
+from compiled_templates import sharing
+from test_answer_page import URL
 from test_ticket_page import NOW, ROOT, sample
 
 PORT = 8420
@@ -74,8 +75,7 @@ class Harness(unittest.TestCase):
 
         flask_app = app.create_app(PORT, app.Kept(), lambda: NOW, source="home", read_ticket=read_ticket,
                                    run_answer=run_answer, secret=self.secret, **({} if remote is None else {"remote": remote}))
-        flask_app.jinja_env.bytecode_cache = COMPILED
-        return flask_app.test_client(use_cookies=False)
+        return sharing(flask_app).test_client(use_cookies=False)
 
     def send(self, client, method, path, sent, no_host=False, **kwargs):
         if no_host:

@@ -10,9 +10,11 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 import sample_fixtures as fx
+from compiled_templates import sharing
 from fell.core.access import safe_url
 from fell.core.shapes import parse_time
 from fell.shell import app, sample
+from jinja2 import Environment
 
 ROOT = Path(__file__).resolve().parents[2]
 NOW = parse_time("2031-03-05T12:00:00Z")
@@ -40,7 +42,18 @@ def sample_client(reader=None, clock=lambda: NOW):
     return app.create_app(8420, app.Kept(), clock, read_ticket=reader).test_client()
 
 
+def share_templates(case):
+    """For one test: every app `app.create_app` builds, also inside `app.main`, shares compiled templates."""
+    create = app.create_app
+    patcher = patch.object(app, "create_app", lambda *args, **kwargs: sharing(create(*args, **kwargs)))
+    patcher.start()
+    case.addCleanup(patcher.stop)
+
+
 class TicketPage(unittest.TestCase):
+    def setUp(self):
+        share_templates(self)
+
     def test_good_host_gets_a_ticket(self):
         result = sample_client().get("/ticket/5012", headers=HOST)
         self.assertEqual(result.status_code, 200)
@@ -270,3 +283,20 @@ class TicketPage(unittest.TestCase):
                     self.assertIn("Work <b>read at 11:58, 1 min ago.", out.getvalue())
                 else:
                     self.assertEqual(out.getvalue(), "")
+
+
+class SharedTemplates(unittest.TestCase):
+    def setUp(self):
+        share_templates(self)
+
+    def test_a_second_app_compiles_no_template(self):
+        env = {"FELL_SOURCE": "sample", "FELL_SAMPLE_DIR": str(ROOT / "sample")}
+
+        def serve():
+            self.assertEqual(sample_client().get("/ticket/5012", headers=HOST).status_code, 200)
+            self.assertEqual(app.main(["page", "ticket", "5012"], env, io.StringIO(), io.StringIO()), 0)
+
+        serve()
+        with patch.object(Environment, "compile", autospec=True, side_effect=Environment.compile) as compiled:
+            serve()
+        self.assertEqual(compiled.call_count, 0)

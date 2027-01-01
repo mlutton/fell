@@ -18,8 +18,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from compiled_templates import sharing
 from fell.shell import app as shell_app
 from fell.shell.app import Kept, create_app, main
+from jinja2 import Environment
 
 ROOT = Path(__file__).resolve().parents[2]
 SAMPLE = ROOT / "sample"
@@ -65,7 +67,7 @@ class Variants(unittest.TestCase):
         if folder not in self.apps:
             env = {"FELL_SOURCE": "sample", "FELL_SAMPLE_DIR": str(folder)}
             reads, now = shell_app._read_sample(env)
-            self.apps[folder] = create_app(PORT, Kept(reads), lambda: now)
+            self.apps[folder] = sharing(create_app(PORT, Kept(reads), lambda: now))
         return self.apps[folder].test_client()
 
     def get(self, name, folder=None):
@@ -531,6 +533,17 @@ class TheCommandLine(Variants):
                 code, out, err = self.run_main(argv, {"FELL_SOURCE": "sample"})
                 self.assertEqual(code, 3)
                 self.assertIn("usage", err)
+
+
+class SharedTemplates(Variants):
+    def test_a_second_app_compiles_no_template(self):
+        self.get("now")
+        self.get("work")
+        folder = self.folder()
+        with mock.patch.object(Environment, "compile", autospec=True, side_effect=Environment.compile) as compiled:
+            self.get("now", folder)
+            self.get("work", folder)
+        self.assertEqual(compiled.call_count, 0)
 
 
 if __name__ == "__main__":

@@ -10,7 +10,8 @@ from unittest.mock import patch
 from urllib.parse import urlencode
 
 import sample_fixtures as fx
-from jinja2 import BytecodeCache, Environment
+from compiled_templates import sharing
+from jinja2 import Environment
 from werkzeug.datastructures import MultiDict
 
 from fell.core.access import safe_url
@@ -26,23 +27,6 @@ FORM = '<form method="post" action="/ticket/5012/answer"'
 TOKEN = re.compile(r'<input type="hidden" name="token" value="([^"]+)">')
 
 
-class CompiledTemplates(BytecodeCache):
-    """Compiled templates kept in memory, so each new app need not compile them again."""
-
-    def __init__(self):
-        self.code = {}
-
-    def load_bytecode(self, bucket):
-        if bucket.key in self.code:
-            bucket.bytecode_from_string(self.code[bucket.key])
-
-    def dump_bytecode(self, bucket):
-        self.code[bucket.key] = bucket.bytecode_to_string()
-
-
-COMPILED = CompiledTemplates()
-
-
 def ticket_app(clock=lambda: NOW, **kwargs):
     secret = secrets.token_urlsafe(24)
     flask_app = app.create_app(8420, app.Kept(), clock, secret=secret, **kwargs)
@@ -53,8 +37,7 @@ def ticket_app(clock=lambda: NOW, **kwargs):
             return client
 
         flask_app.test_client = client_with_secret
-    flask_app.jinja_env.bytecode_cache = COMPILED
-    return flask_app
+    return sharing(flask_app)
 
 
 def body(response):

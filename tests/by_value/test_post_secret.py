@@ -216,7 +216,7 @@ class RequestTests(unittest.TestCase):
                 self.assertEqual(response.headers["Set-Cookie"].split("; ")[0], f"fell_key={self.secret}")
 
     def test_key_form_still_refuses_other_differences(self):
-        """Pins existing behaviour: these are refused before and after the form ignores blanks around."""
+        """Pins existing behaviour: ignoring blanks around the secret admits none of these."""
         client = self.build().test_client(use_cookies=False)
         for given in (f"{self.secret[:12]} {self.secret[12:]}", " \t\r\n", " wrong\n", f"{self.secret}\u00a0"):
             with self.subTest(given=given.replace(self.secret, "<secret>")):

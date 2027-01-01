@@ -76,7 +76,7 @@ from werkzeug.serving import WSGIRequestHandler, make_server
 
 from fell.core.access import (
     NO_SECRET, admitted, form_notice, from_page, key_notice, needs_secret, one_value, post_allowed, refusal_line,
-    remote_of, safe_url, secret_file_path, secret_from_bytes,
+    remote_of, safe_url, secret_file_path, secret_from_bytes, typed_secret,
 )
 from fell.core.answer import (
     answer_failure, answer_may_have_posted, answer_result, decide_and_spend, needs_new_browser, remember_token,
@@ -357,7 +357,7 @@ def create_app(port, kept, clock, design=DESIGN, *, read_ticket=_unread_ticket,
         request.max_content_length = KEY_BODY_BYTES + (request.content_length is None)
         if len(request.get_data()) > KEY_BODY_BYTES:
             abort(413)
-        if not post_allowed(source, secret, one_value(request.form.getlist("secret"))):
+        if not post_allowed(source, secret, typed_secret(one_value(request.form.getlist("secret")))):
             return Response("Fell did not receive the right secret.\n", status=403, mimetype="text/plain")
         response = redirect("/now", code=303)
         response.set_cookie(KEY_COOKIE, secret, max_age=KEY_COOKIE_SECONDS, httponly=True, samesite="Lax", path="/")

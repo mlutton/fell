@@ -66,6 +66,7 @@ Fell. If the setting is empty, unset or the file is missing, Fell starts with po
 invalid setting or file stops startup.
 
 Open `/key` in each browser at each address you use for Fell and paste the secret into the form.
+The form ignores any space, tab or line break around the pasted secret.
 To change the secret, rewrite the file, restart Fell and give each browser the new secret.
 In home mode the `page` command prints the page as seen by a browser without the secret.
 

@@ -76,6 +76,23 @@ class CoreTests(unittest.TestCase):
                 self.assertEqual(access.form_notice(secret), form)
                 self.assertEqual(access.refusal_line(secret), refusal)
 
+    def test_typed_secret(self):
+        typed_secret = getattr(access, "typed_secret", None)
+        self.assertIsNotNone(typed_secret)
+        for blank in (" ", "\t", "\r", "\n", "\r\n"):
+            for given, expected in (
+                (f"{blank}abc", "abc"), (f"abc{blank}", "abc"), (f"{blank}abc{blank}", "abc"),
+                (f"ab{blank}c", f"ab{blank}c"), (blank, ""),
+            ):
+                with self.subTest(given=given):
+                    self.assertEqual(typed_secret(given), expected)
+        for given, expected in (
+            ("\u00a0abc\u00a0", "\u00a0abc\u00a0"), ("\u000babc\u000b", "\u000babc\u000b"),
+            (" \t\r\n", ""), ("", ""), (None, None), (b"x", None),
+        ):
+            with self.subTest(given=given):
+                self.assertEqual(typed_secret(given), expected)
+
     def test_origin_decision(self):
         for origins, sites, host, required, expected in (
             ((), (), HOST, False, True), ((), (), HOST, True, False),
@@ -189,6 +206,34 @@ class RequestTests(unittest.TestCase):
                                  {"HttpOnly", "SameSite=Lax", "Path=/", "Max-Age=31536000"})
                 self.assertNotIn(self.secret, response.get_data(as_text=True))
                 self.assertNotIn(self.secret, str([pair for pair in response.headers if pair[0] != "Set-Cookie"]))
+
+    def test_key_form_ignores_blanks_around_the_secret(self):
+        client = self.build().test_client(use_cookies=False)
+        for given in (f" {self.secret}", f"{self.secret}\n", f"{self.secret}\r\n", f"\t{self.secret} \r\n"):
+            with self.subTest(given=given.replace(self.secret, "<secret>")):
+                response = client.post(KEY, data={"secret": given}, headers=HEADERS)
+                self.assertEqual(response.status_code, 303)
+                self.assertEqual(response.headers["Set-Cookie"].split("; ")[0], f"fell_key={self.secret}")
+
+    def test_key_form_still_refuses_other_differences(self):
+        """Pins existing behaviour: ignoring blanks around the secret admits none of these."""
+        client = self.build().test_client(use_cookies=False)
+        for given in (f"{self.secret[:12]} {self.secret[12:]}", " \t\r\n", " wrong\n", f"{self.secret}\u00a0"):
+            with self.subTest(given=given.replace(self.secret, "<secret>")):
+                response = client.post(KEY, data={"secret": given}, headers=HEADERS)
+                self.refuse(response, "secret")
+                self.assertNotIn("Set-Cookie", response.headers)
+
+    def test_cookie_stays_exact(self):
+        """Pins existing behaviour: a cookie with a blank after the secret is not the secret."""
+        client = self.build().test_client(use_cookies=False)
+        for cookie, admitted in ((f"fell_key={self.secret}", True), (f'fell_key="{self.secret} "', False)):
+            with self.subTest(admitted=admitted):
+                page = client.get("/now", headers=HEADERS | {"Cookie": cookie})
+                self.assertEqual(f'action="{RECHECK}"' in page.get_data(as_text=True), admitted)
+        self.refuse(client.post(RECHECK, data="", content_type=FORM,
+                                headers=HEADERS | {"Cookie": f'fell_key="{self.secret} "'}), "/key")
+        self.assertEqual(self.calls, [])
 
     def test_key_body_size_boundary(self):
         client = self.build().test_client(use_cookies=False)

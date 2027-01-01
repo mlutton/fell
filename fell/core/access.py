@@ -11,7 +11,8 @@ Tailscale access rule's to decide. `remote_of(env)` reads the setting from a map
 carries any of the four forwarding headers, even empty, came through a proxy: the loopback `Host` it
 may carry says nothing about where it started, so it is judged by the remote setting alone.
 
-Posts require a secret in home mode. Reading and sample mode need none.
+Posts require a secret in home mode. Reading and sample mode need none. The `/key` form ignores spaces, tabs and
+line breaks around the pasted secret (`typed_secret`); the cookie is compared as it is sent.
 
 No function reads a clock, a file, the environment or the network. Escaping a string for a page is the
 template's, not these.
@@ -111,6 +112,14 @@ def secret_from_bytes(data):
     if 24 <= len(text) <= 128 and all(value in b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_" for value in text):
         return text.decode("ascii"), None
     return None, "Fell did not start: FELL_SECRET_FILE must contain one secret of 24 to 128 ASCII letters, digits, hyphens or underscores."
+
+
+def typed_secret(value):
+    """The text typed into the `/key` form without the spaces, tabs and line breaks around it, or `None` when it
+    is not a string. Every other character stays."""
+    if not isinstance(value, str):
+        return None
+    return value.strip(" \t\r\n")
 
 
 def post_allowed(source, secret, presented):

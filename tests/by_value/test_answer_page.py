@@ -2,6 +2,7 @@
 
 import io
 import re
+import secrets
 import unittest
 from http.client import HTTPMessage
 from types import SimpleNamespace
@@ -43,7 +44,15 @@ COMPILED = CompiledTemplates()
 
 
 def ticket_app(clock=lambda: NOW, **kwargs):
-    flask_app = app.create_app(8420, app.Kept(), clock, **kwargs)
+    secret = secrets.token_urlsafe(24)
+    flask_app = app.create_app(8420, app.Kept(), clock, secret=secret, **kwargs)
+    if kwargs.get("source") == "home":
+        def client_with_secret(*args, **options):
+            client = app.Flask.test_client(flask_app, *args, **options)
+            client.set_cookie("fell_key", secret)
+            return client
+
+        flask_app.test_client = client_with_secret
     flask_app.jinja_env.bytecode_cache = COMPILED
     return flask_app
 

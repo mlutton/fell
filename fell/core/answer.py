@@ -1,6 +1,6 @@
 """Decisions for a Ticket answer, its single-use token and the script's result."""
 
-from fell.core.access import safe_url
+from fell.core.access import from_page, safe_url
 from fell.core.source import ALLOWED_SOURCES, SOURCE_HOME
 
 ORIGIN_MESSAGE = "The request did not come from this page. Open the ticket in Fell and try again."
@@ -83,15 +83,7 @@ def _decision(facts, issued):
         return _refusal(403, TOKEN_MESSAGE)
     if issued[token] != (facts.get("cookie"), facts["number"]):
         return _refusal(403, TOKEN_MESSAGE)
-    origin = facts["origin"]
-    if len(origin) > 1:
-        return _refusal(403, ORIGIN_MESSAGE)
-    if origin and origin[0] != f"http://{facts['host']}":
-        return _refusal(403, ORIGIN_MESSAGE)
-    fetch_site = facts["fetch_site"]
-    if len(fetch_site) > 1:
-        return _refusal(403, ORIGIN_MESSAGE)
-    if fetch_site and fetch_site[0] != "same-origin":
+    if not from_page(facts["origin"], facts["fetch_site"], facts["host"], origin_required=False):
         return _refusal(403, ORIGIN_MESSAGE)
     text = facts.get("text")
     if not isinstance(text, str) or any("\ud800" <= character <= "\udfff" for character in text):

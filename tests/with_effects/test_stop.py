@@ -5,6 +5,7 @@ import http.client
 import io
 import json
 import os
+import secrets
 import re
 import signal
 import socket
@@ -103,8 +104,11 @@ class StopTest(unittest.TestCase):
         for command in ("git", "work-status", "plan-view"):
             self.write_script(command, "raise SystemExit(1)\n")
         self.port = free_port()
+        self.secret = secrets.token_urlsafe(24)
+        secret_file = self.checkout / "post-secret"
+        secret_file.write_text(self.secret, encoding="ascii")
         self.env = environment.git_environment(os.environ, os.devnull)
-        self.env.update(FELL_SOURCE="home", FELL_HOME_CHECKOUT=str(self.checkout), FELL_PORT=str(self.port),
+        self.env.update(FELL_SOURCE="home", FELL_SECRET_FILE=str(secret_file), FELL_HOME_CHECKOUT=str(self.checkout), FELL_PORT=str(self.port),
                         PATH=str(scripts), PYTHONUNBUFFERED="")
         self.fell = None
         self.connections = []
@@ -229,7 +233,7 @@ class StopTest(unittest.TestCase):
     def form(self):
         """The token and cookie of a fresh Ticket page."""
         (self.checkout / "quick").touch()
-        response = self.request("GET", "/ticket/5012").getresponse()
+        response = self.request("GET", "/ticket/5012", headers={"Cookie": f"fell_key={self.secret}"}).getresponse()
         page = response.read().decode("utf-8")
         cookie = response.getheader("Set-Cookie").split(";")[0]
         return re.search(r'name="token" value="([^"]+)"', page).group(1), cookie
@@ -239,7 +243,7 @@ class StopTest(unittest.TestCase):
         token, cookie = form
         body = urllib.parse.urlencode({"token": token, "text": "Yes."})
         self.request("POST", "/ticket/5012/answer", body,
-                     {"Content-Type": "application/x-www-form-urlencoded", "Cookie": cookie})
+                     {"Content-Type": "application/x-www-form-urlencoded", "Cookie": f"{cookie}; fell_key={self.secret}"})
         files = self.wait_for(
             lambda: len(found := list(self.checkout.glob("answer-*.started"))) >= count and found, "an answer")
         return [(int(pid), Path(name)) for pid, name in (path.read_text().split() for path in files)]

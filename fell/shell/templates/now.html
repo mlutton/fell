@@ -27,7 +27,9 @@
 {% if result %}
 <p class="result" role="status">{% if result.kind == "failed" %}The recheck did not give a fresh read. Nothing is named as dropped off.{% elif result.kind == "partial" %}Checked at {{ result.at }}, in part. Nothing is named as dropped off.{% elif result.kind == "dropped" %}Checked at {{ result.at }}. Dropped off: {% for row in result.dropped %}{{ row.label }} {{ row.title }}{% if row.listed %} (listed below){% endif %}{% if not loop.last %}; {% endif %}{% endfor %}.{% else %}Checked at {{ result.at }}. Nothing dropped off.{% endif %}</p>
 {% endif %}
-{% if can_recheck %}
+{% if post_notice %}
+<p>{{ post_notice }}{% if give_secret %} <a href="/key">Give the secret</a>.{% endif %}</p>
+{% elif can_recheck %}
 <form class="row recheck" method="post" action="/now/recheck">
 {% for item in view["items"] %}<input type="hidden" name="seen" value="{{ item.number_label }}"><input type="hidden" name="seen_title" value="{{ item.title }}">
 {% endfor %}<button class="btn quiet" type="submit">Recheck now</button><span class="small">A check can take a minute.</span>

@@ -3,6 +3,7 @@ no response may be framed. The ticket reader and the answer runner only record c
 refused requests pin refusals."""
 
 import re
+import secrets
 import unittest
 
 from fell.shell import app
@@ -58,6 +59,7 @@ def refused_requests():
 class Harness(unittest.TestCase):
     def setUp(self):
         self.reads, self.runs = [], []
+        self.secret = secrets.token_urlsafe(24)
 
     def client(self, remote=NAME):
         reader = sample.sample_ticket_reader(ROOT / "sample")
@@ -71,7 +73,7 @@ class Harness(unittest.TestCase):
             return ("exited", 0, URL + "\n", "")
 
         flask_app = app.create_app(PORT, app.Kept(), lambda: NOW, source="home", read_ticket=read_ticket,
-                                   run_answer=run_answer, **({} if remote is None else {"remote": remote}))
+                                   run_answer=run_answer, secret=self.secret, **({} if remote is None else {"remote": remote}))
         flask_app.jinja_env.bytecode_cache = COMPILED
         return flask_app.test_client(use_cookies=False)
 
@@ -83,7 +85,7 @@ class Harness(unittest.TestCase):
 
     def page(self, client, sent):
         """(token, the cookie as a request sends it, the Set-Cookie line) of one read of the ticket."""
-        response = client.get(TICKET, headers=sent)
+        response = client.get(TICKET, headers=sent | {"Cookie": f"fell_key={self.secret}"})
         self.assertEqual(response.status_code, 200)
         tokens = TOKEN.findall(response.get_data(as_text=True))
         self.assertEqual(len(tokens), 1)
@@ -91,7 +93,11 @@ class Harness(unittest.TestCase):
         return tokens[0], line.split(";")[0], line
 
     def post(self, client, token, sent, **more):
-        return client.post(POST, data={"token": token, "text": "Keep."}, headers=sent | more)
+        sent = sent | more
+        cookies = [sent["Cookie"]] if "Cookie" in sent else []
+        cookies.append(f"fell_key={self.secret}")
+        return client.post(POST, data={"token": token, "text": "Keep."},
+                           headers=sent | {"Cookie": "; ".join(cookies)})
 
 
 class Refused(Harness):

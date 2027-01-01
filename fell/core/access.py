@@ -6,17 +6,25 @@ header names the machine's own loopback address on the app's port: any other nam
 or a port that does not match is refused, so a page another site makes the browser ask for (a
 rebinding of a name to this machine) is never answered.
 
-Remote access is one extra plain-HTTP host, served by `tailscale serve --http` on this machine. Fell
-checks no caller: which devices get in is the Tailscale access rule's to decide. `remote_of(env)` reads
-the setting from a mapping, and `admitted(...)` says whether a request may be served. A request that
+Remote access is one extra plain-HTTP host, served by `tailscale serve --http` on this machine. Which devices get in is the
+Tailscale access rule's to decide. `remote_of(env)` reads the setting from a mapping, and `admitted(...)` says whether a request may be served. A request that
 carries any of the four forwarding headers, even empty, came through a proxy: the loopback `Host` it
 may carry says nothing about where it started, so it is judged by the remote setting alone.
+
+Posts require a secret in home mode. Reading and sample mode need none.
 
 No function reads a clock, a file, the environment or the network. Escaping a string for a page is the
 template's, not these.
 """
 
+from hmac import compare_digest
+
+from fell.core.source import SOURCE_HOME, SOURCE_SAMPLE
+
 SCHEME = "https://"
+NO_SECRET = "Posts are refused: Fell holds no secret."
+WRONG_SECRET = "Posts require a secret. The browser did not send the right secret."
+SAMPLE_SECRET = "Sample mode needs no secret."
 
 LETTERS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
 LABEL_CHARACTERS = LETTERS + "0123456789-"
@@ -95,3 +103,68 @@ def admitted(host, port, remote, forwarded_for, forwarded_host, forwarded_proto,
     if not isinstance(host, str) or host.lower() != remote:
         return False
     return isinstance(forwarded_for, str) and forwarded_for != "" and "," not in forwarded_for
+
+
+def secret_from_bytes(data):
+    """Return the secret from the file or one line naming the refused setting."""
+    text = data.removesuffix(b"\r\n") if data.endswith(b"\r\n") else data.removesuffix(b"\n")
+    if 24 <= len(text) <= 128 and all(value in b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_" for value in text):
+        return text.decode("ascii"), None
+    return None, "Fell did not start: FELL_SECRET_FILE must contain one secret of 24 to 128 ASCII letters, digits, hyphens or underscores."
+
+
+def post_allowed(source, secret, presented):
+    """Whether this source and presented value permit a post."""
+    if source == SOURCE_SAMPLE:
+        return True
+    if source != SOURCE_HOME or not secret or not isinstance(presented, str) or not presented.isascii():
+        return False
+    return compare_digest(secret.encode("ascii"), presented.encode("ascii"))
+
+
+def from_page(origins, fetch_sites, host, *, origin_required):
+    """Whether the header tuples agree with the Host as sent."""
+    if not isinstance(host, str) or not host:
+        return False
+    if fetch_sites not in ((), ("same-origin",)):
+        return False
+    return origins == (f"http://{host}",) or (not origin_required and origins == ())
+
+
+def secret_file_path(source, path):
+    """The file to read, if any, and a refusal for a relative setting."""
+    if source != SOURCE_HOME or not path:
+        return None, None
+    if not path.startswith("/"):
+        return None, "Fell did not start: FELL_SECRET_FILE must be an absolute path."
+    return path, None
+
+
+def key_notice(source, secret):
+    """The notice when there is no secret to give, or None when there is one."""
+    if source == SOURCE_SAMPLE:
+        return SAMPLE_SECRET
+    if source != SOURCE_HOME or not secret:
+        return NO_SECRET
+    return None
+
+
+def needs_secret(method, endpoint):
+    """Whether a request must carry the secret: every `POST` to a route (`endpoint` is `None` when no route
+    matched) but the one that takes the secret in its body."""
+    return method == "POST" and endpoint not in (None, "give_key")
+
+
+def form_notice(secret):
+    """The line shown in place of a form to a browser that lacks the right secret."""
+    return WRONG_SECRET if secret else NO_SECRET
+
+
+def refusal_line(secret):
+    """The one line that refuses a post without the right secret."""
+    return f"{WRONG_SECRET} The secret is given at /key." if secret else NO_SECRET
+
+
+def one_value(values):
+    """The only value sent, or None when missing or repeated."""
+    return values[0] if len(values) == 1 else None
